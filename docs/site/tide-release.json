@@ -267,8 +267,8 @@
     "screenshots": []
   },
   "source": {
-    "contentHash": "94da584ea1bbb2f08461ff893b6d7f55ef8368c4939689c1b7b9734a691179fe",
-    "lastVerifiedGitFingerprint": "dd52242aee9000c652bee4cd1f3e4007bf4af347",
+    "contentHash": "aca83f999f84d5cfd2a9c53cf2443f9f52e0d9a37f4a58cf45675b53d3474d9a",
+    "lastVerifiedGitFingerprint": "5fae8af32344e6dc1e7585b7bd715998aa05bc50",
     "inputFiles": [
       "config/product.json",
       "config/release.json",

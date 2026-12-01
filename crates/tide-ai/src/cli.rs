@@ -264,9 +264,8 @@ fn find_in_path(command: &str) -> Option<PathBuf> {
 }
 
 pub(crate) fn new_uuid() -> String {
-    use rand::RngCore as _;
     let mut bytes = [0_u8; 16];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::fill(&mut bytes);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     format!(
@@ -980,9 +979,7 @@ fn parse_antigravity_timestamp(value: &str) -> Option<String> {
         };
         return epoch_millis_to_rfc3339(millis);
     }
-    chrono::DateTime::parse_from_rfc3339(value)
-        .ok()
-        .map(|time| time.to_rfc3339())
+    tide_core::time::normalize_rfc3339(value)
 }
 
 /// Codex stores paginated thread history in `~/.codex/thread_history_*.sqlite`.
@@ -1111,7 +1108,7 @@ fn truncate_title(text: &str) -> String {
 }
 
 pub(crate) fn epoch_millis_to_rfc3339(millis: i64) -> Option<String> {
-    chrono::DateTime::from_timestamp_millis(millis).map(|time| time.to_rfc3339())
+    tide_core::time::epoch_millis_rfc3339(millis)
 }
 
 fn read_codex_jsonl(root: &Path) -> Vec<CliSession> {
@@ -1234,14 +1231,13 @@ pub fn normalize_sessions(sessions: &mut Vec<CliSession>) {
 
 pub fn session_updated_at(session: &CliSession) -> Option<i64> {
     let value = session.updated_at.as_deref()?;
-    chrono::DateTime::parse_from_rfc3339(value)
-        .ok()
-        .map(|time| time.timestamp_millis())
+    tide_core::time::parse_rfc3339(value)
+        .map(jiff::Timestamp::as_millisecond)
         .or_else(|| {
-            chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
-                .ok()?
-                .and_hms_opt(0, 0, 0)
-                .map(|time| time.and_utc().timestamp_millis())
+            let date: jiff::civil::Date = value.parse().ok()?;
+            date.to_zoned(jiff::tz::TimeZone::UTC)
+                .ok()
+                .map(|time| time.timestamp().as_millisecond())
         })
 }
 

@@ -13,7 +13,6 @@ use std::sync::Mutex;
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -663,7 +662,7 @@ impl EncryptedFileStore {
     }
 
     fn purge_expired_locked(&self, inner: &mut EncryptedInner) -> Result<(), SecretError> {
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let expired = inner
             .cache
             .as_ref()
@@ -687,10 +686,10 @@ impl EncryptedFileStore {
     }
 }
 
-fn is_expired(expires_at: Option<&str>, now: chrono::DateTime<chrono::Utc>) -> bool {
-    expires_at.is_some_and(|expires| {
-        chrono::DateTime::parse_from_rfc3339(expires).is_ok_and(|expires| expires < now)
-    })
+fn is_expired(expires_at: Option<&str>, now: jiff::Timestamp) -> bool {
+    expires_at
+        .and_then(tide_core::time::parse_rfc3339)
+        .is_some_and(|expires| expires < now)
 }
 
 impl SecretProvider for EncryptedFileStore {
@@ -716,7 +715,7 @@ impl SecretProvider for EncryptedFileStore {
         let Some(secret) = cache.get(key) else {
             return Ok(None);
         };
-        if is_expired(secret.expires_at.as_deref(), chrono::Utc::now()) {
+        if is_expired(secret.expires_at.as_deref(), jiff::Timestamp::now()) {
             return Ok(None);
         }
         Ok(Some(secret.value.as_str().to_owned()))
@@ -732,7 +731,7 @@ impl SecretProvider for EncryptedFileStore {
                 key.to_owned(),
                 StoredSecret {
                     value: Zeroizing::new(value.to_owned()),
-                    created_at: chrono::Utc::now().to_rfc3339(),
+                    created_at: tide_core::time::now_rfc3339(),
                     expires_at: options.expires_at.clone(),
                     description: options.description.clone(),
                 },
@@ -787,8 +786,8 @@ impl SecretProvider for EncryptedFileStore {
 fn encrypt_v2(store: &PlaintextStore, password: &str) -> Result<EnvelopeV2, SecretError> {
     let mut salt = [0_u8; 16];
     let mut iv = [0_u8; 12];
-    rand::thread_rng().fill_bytes(&mut salt);
-    rand::thread_rng().fill_bytes(&mut iv);
+    rand::fill(&mut salt);
+    rand::fill(&mut iv);
     let key = derive_key(password, &salt)?;
     let cipher = Aes256Gcm::new_from_slice(key.as_slice())
         .map_err(|_| SecretError::Io("encryption failed".to_owned()))?;
@@ -902,7 +901,7 @@ fn create_private_temp(path: &Path) -> std::io::Result<(PathBuf, std::fs::File)>
         .map_or_else(|| "secrets".into(), |name| name.to_string_lossy());
     for _ in 0..16 {
         let mut suffix = [0_u8; 8];
-        rand::thread_rng().fill_bytes(&mut suffix);
+        rand::fill(&mut suffix);
         let suffix = suffix
             .iter()
             .map(|byte| format!("{byte:02x}"))
