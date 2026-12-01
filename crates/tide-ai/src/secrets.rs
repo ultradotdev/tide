@@ -663,7 +663,7 @@ impl EncryptedFileStore {
     }
 
     fn purge_expired_locked(&self, inner: &mut EncryptedInner) -> Result<(), SecretError> {
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let expired = inner
             .cache
             .as_ref()
@@ -687,10 +687,10 @@ impl EncryptedFileStore {
     }
 }
 
-fn is_expired(expires_at: Option<&str>, now: chrono::DateTime<chrono::Utc>) -> bool {
-    expires_at.is_some_and(|expires| {
-        chrono::DateTime::parse_from_rfc3339(expires).is_ok_and(|expires| expires < now)
-    })
+fn is_expired(expires_at: Option<&str>, now: jiff::Timestamp) -> bool {
+    expires_at
+        .and_then(tide_core::time::parse_rfc3339)
+        .is_some_and(|expires| expires < now)
 }
 
 impl SecretProvider for EncryptedFileStore {
@@ -716,7 +716,7 @@ impl SecretProvider for EncryptedFileStore {
         let Some(secret) = cache.get(key) else {
             return Ok(None);
         };
-        if is_expired(secret.expires_at.as_deref(), chrono::Utc::now()) {
+        if is_expired(secret.expires_at.as_deref(), jiff::Timestamp::now()) {
             return Ok(None);
         }
         Ok(Some(secret.value.as_str().to_owned()))
@@ -732,7 +732,7 @@ impl SecretProvider for EncryptedFileStore {
                 key.to_owned(),
                 StoredSecret {
                     value: Zeroizing::new(value.to_owned()),
-                    created_at: chrono::Utc::now().to_rfc3339(),
+                    created_at: tide_core::time::now_rfc3339(),
                     expires_at: options.expires_at.clone(),
                     description: options.description.clone(),
                 },

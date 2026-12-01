@@ -114,7 +114,7 @@ impl QueryHistory {
             connection_id: connection_id.to_owned(),
             connection_name: connection_name.to_owned(),
             sql: redact_database_sensitive_text(sql, &[]),
-            executed_at: chrono::Utc::now().to_rfc3339(),
+            executed_at: tide_core::time::now_rfc3339(),
             duration_ms,
             row_count,
             status,
