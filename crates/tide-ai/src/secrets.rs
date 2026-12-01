@@ -13,7 +13,6 @@ use std::sync::Mutex;
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -787,8 +786,8 @@ impl SecretProvider for EncryptedFileStore {
 fn encrypt_v2(store: &PlaintextStore, password: &str) -> Result<EnvelopeV2, SecretError> {
     let mut salt = [0_u8; 16];
     let mut iv = [0_u8; 12];
-    rand::thread_rng().fill_bytes(&mut salt);
-    rand::thread_rng().fill_bytes(&mut iv);
+    rand::fill(&mut salt);
+    rand::fill(&mut iv);
     let key = derive_key(password, &salt)?;
     let cipher = Aes256Gcm::new_from_slice(key.as_slice())
         .map_err(|_| SecretError::Io("encryption failed".to_owned()))?;
@@ -902,7 +901,7 @@ fn create_private_temp(path: &Path) -> std::io::Result<(PathBuf, std::fs::File)>
         .map_or_else(|| "secrets".into(), |name| name.to_string_lossy());
     for _ in 0..16 {
         let mut suffix = [0_u8; 8];
-        rand::thread_rng().fill_bytes(&mut suffix);
+        rand::fill(&mut suffix);
         let suffix = suffix
             .iter()
             .map(|byte| format!("{byte:02x}"))
