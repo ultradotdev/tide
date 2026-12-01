@@ -297,7 +297,7 @@ impl PostgresSession {
             ));
         }
         let started = Instant::now();
-        let started_at = chrono::Utc::now().to_rfc3339();
+        let started_at = tide_core::time::now_rfc3339();
         if self.read_only {
             self.client
                 .batch_execute("BEGIN READ ONLY")
@@ -404,7 +404,7 @@ impl PostgresSession {
         if truncated {
             let _ = tokio::time::timeout(Duration::from_secs(2), self.cancel()).await;
         }
-        let completed_at = chrono::Utc::now().to_rfc3339();
+        let completed_at = tide_core::time::now_rfc3339();
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         Ok(QueryResult {
             row_target,
