@@ -46,7 +46,7 @@ gix = { version = "0.90", default-features = false, features = ["basic", "status
 nucleo = "0.5"
 sha2 = "0.11"
 ignore = "0.4"
-notify = "8.2"
+notify = "9.0"
 regex = "1"
 futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
@@ -54,7 +54,7 @@ aes-gcm = "0.11"
 scrypt = "0.12"
 rand = "0.8"
 base64 = "0.23"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+jiff = "0.2"
 temp-env = "0.3"
 zeroize = "1.8"
 similar = "3.2"
@@ -62,7 +62,7 @@ pulldown-cmark = { version = "0.13", default-features = false }
 wait-timeout = "0.2"
 num-traits = "0.2"
 rustix = { version = "1.1", features = ["process"] }
-nix = { version = "0.31", features = ["signal", "process", "fs", "poll", "term"] }
+nix = { version = "0.32", features = ["signal", "process", "fs", "poll", "term"] }
 insta = { version = "1.49", features = ["yaml"] }
 tempfile = "3.27"
 assert_cmd = "2.2"

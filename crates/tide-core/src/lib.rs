@@ -7,6 +7,7 @@ mod document;
 pub mod fs;
 pub mod num;
 pub mod process;
+pub mod time;
 mod undo;
 mod width;
 pub mod workspace;

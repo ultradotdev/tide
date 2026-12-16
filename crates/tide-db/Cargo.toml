@@ -10,13 +10,13 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-chrono.workspace = true
 futures-util.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tide-config = { path = "../tide-config" }
+tide-core = { path = "../tide-core" }
 tokio.workspace = true
 tracing.workspace = true
 tokio-postgres = "0.7"
