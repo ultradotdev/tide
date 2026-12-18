@@ -206,3 +206,242 @@ fn word_document_and_smart_home_motion_work_from_the_keyboard() {
     app.focus = Focus::Sidebar;
     assert!(app.resolve_binding("alt+left").is_some());
 }
+
+fn line_edit_app(text: &str) -> (tempfile::TempDir, App) {
+    let (home, mut app) = test_app();
+    app.new_file();
+    app.focus = Focus::Main;
+    app.workbench.active_editor_mut().unwrap().insert_text(text);
+    (home, app)
+}
+
+fn cursor_at(app: &App) -> (usize, usize) {
+    let position = app
+        .workbench
+        .active_editor()
+        .unwrap()
+        .document
+        .cursor()
+        .position;
+    (position.line, position.column)
+}
+
+fn editor_text(app: &App) -> String {
+    app.workbench.active_editor().unwrap().document.text()
+}
+
+#[test]
+fn ctrl_cmd_and_cmd_arrows_reach_the_line_start_and_end() {
+    let (_home, mut app) = line_edit_app("    let value = 1;\nnext");
+    let key = |code, modifiers| KeyEvent::new(code, modifiers);
+    let ctrl_cmd = KeyModifiers::CONTROL | KeyModifiers::SUPER;
+    app.handle_input_key(key(KeyCode::Up, KeyModifiers::NONE));
+    assert_eq!(cursor_at(&app), (0, 4));
+
+    // Ctrl+Cmd+Left and Right, which macOS leaves to the terminal.
+    app.handle_input_key(key(KeyCode::Right, ctrl_cmd));
+    assert_eq!(cursor_at(&app), (0, 18));
+    app.handle_input_key(key(KeyCode::Left, ctrl_cmd));
+    assert_eq!(cursor_at(&app), (0, 4), "first stop is the indent");
+    app.handle_input_key(key(KeyCode::Left, ctrl_cmd));
+    assert_eq!(cursor_at(&app), (0, 0), "then column 0");
+    app.handle_input_key(key(KeyCode::Right, ctrl_cmd));
+    app.handle_input_key(key(KeyCode::Left, ctrl_cmd | KeyModifiers::SHIFT));
+    let selection = app
+        .workbench
+        .active_editor()
+        .unwrap()
+        .document
+        .selection_positions()
+        .unwrap();
+    assert_eq!((selection.0.column, selection.1.column), (4, 18));
+    app.handle_input_key(key(KeyCode::Left, KeyModifiers::NONE));
+    app.handle_input_key(key(KeyCode::Right, ctrl_cmd | KeyModifiers::SHIFT));
+    let selection = app
+        .workbench
+        .active_editor()
+        .unwrap()
+        .document
+        .selection_positions()
+        .unwrap();
+    assert_eq!((selection.0.column, selection.1.column), (4, 18));
+
+    // With the kitty keyboard protocol, Cmd arrives as Super.
+    app.handle_input_key(key(KeyCode::Right, KeyModifiers::NONE));
+    app.handle_input_key(key(KeyCode::Left, KeyModifiers::SUPER));
+    assert_eq!(cursor_at(&app), (0, 4));
+    app.handle_input_key(key(
+        KeyCode::Right,
+        KeyModifiers::SUPER | KeyModifiers::SHIFT,
+    ));
+    let selection = app
+        .workbench
+        .active_editor()
+        .unwrap()
+        .document
+        .selection_positions()
+        .unwrap();
+    assert_eq!((selection.0.column, selection.1.column), (4, 18));
+}
+
+#[test]
+fn ctrl_a_selects_all_and_ctrl_option_arrows_still_move_panes() {
+    let (_home, mut app) = line_edit_app("alpha\nbeta");
+    let key = |code, modifiers| KeyEvent::new(code, modifiers);
+    app.handle_input_key(key(KeyCode::Char('a'), KeyModifiers::CONTROL));
+    assert_eq!(
+        app.workbench
+            .active_editor()
+            .unwrap()
+            .document
+            .selection_positions()
+            .map(|(start, end)| ((start.line, start.column), (end.line, end.column))),
+        Some(((0, 0), (1, 4))),
+        "Ctrl+A selects everything"
+    );
+    app.handle_input_key(key(KeyCode::Char('e'), KeyModifiers::CONTROL));
+    assert_eq!(
+        app.overlay.as_ref().map(|overlay| overlay.kind().clone()),
+        Some(ModalKind::CommandPalette)
+    );
+
+    // Ctrl+Option+Left and Right move pane focus, in the editor and outside it.
+    let (_home, mut app) = line_edit_app("alpha");
+    assert_eq!(
+        app.resolve_binding("ctrl+alt+left"),
+        Some(BindingAction::Run(Command::WorkbenchFocusPaneLeft))
+    );
+    app.focus = Focus::Sidebar;
+    assert_eq!(
+        app.resolve_binding("ctrl+alt+left"),
+        Some(BindingAction::Run(Command::WorkbenchFocusPaneLeft))
+    );
+    assert_eq!(
+        app.resolve_binding("ctrl+alt+right"),
+        Some(BindingAction::Run(Command::WorkbenchFocusPaneRight))
+    );
+}
+
+#[test]
+fn delete_to_line_start_and_end_join_lines_at_the_edge() {
+    let (_home, mut app) = line_edit_app("one two\nthree four");
+    let key = |code, modifiers| KeyEvent::new(code, modifiers);
+    // Cursor at the end of "three four"; Ctrl+U (Cmd+Backspace in Ghostty) clears it.
+    app.handle_input_key(key(KeyCode::Left, KeyModifiers::ALT));
+    app.handle_input_key(key(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    assert_eq!(editor_text(&app), "one two\nfour");
+    assert_eq!(cursor_at(&app), (1, 0));
+    // At column 0 it joins with the line above.
+    app.handle_input_key(key(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    assert_eq!(editor_text(&app), "one twofour");
+    assert_eq!(cursor_at(&app), (0, 7));
+
+    // Cmd+Delete, with the kitty keyboard protocol, deletes to the line's end.
+    app.handle_input_key(key(KeyCode::Left, KeyModifiers::ALT));
+    assert_eq!(cursor_at(&app), (0, 4));
+    app.handle_input_key(key(KeyCode::Delete, KeyModifiers::SUPER));
+    assert_eq!(editor_text(&app), "one ");
+    // Cmd+Backspace deletes back to column 0, past the indent.
+    app.workbench
+        .active_editor_mut()
+        .unwrap()
+        .insert_text("\n  indented");
+    app.handle_input_key(key(KeyCode::Backspace, KeyModifiers::SUPER));
+    assert_eq!(editor_text(&app), "one \n");
+
+    // One undo restores what one delete removed.
+    app.execute_command(Command::EditUndo);
+    assert_eq!(editor_text(&app), "one \n  indented");
+}
+
+#[test]
+fn delete_to_line_edge_works_for_every_cursor_and_respects_read_only_help() {
+    let (_home, mut app) = line_edit_app("abc def\nghi jkl");
+    app.workbench
+        .active_editor_mut()
+        .unwrap()
+        .document
+        .move_cursor_to(tide_core::Position::new(0, 3), false);
+    app.execute_command(Command::EditorAddCursorBelow);
+    app.execute_command(Command::EditorDeleteToLineEnd);
+    assert_eq!(editor_text(&app), "abc\nghi");
+
+    app.execute_command(Command::HelpEditor);
+    let before = editor_text(&app);
+    app.execute_command(Command::EditorDeleteToLineStart);
+    assert_eq!(editor_text(&app), before, "help pages are read-only");
+}
+
+#[test]
+fn the_find_bar_keeps_its_own_keys() {
+    let (_home, mut app) = line_edit_app("document stays");
+    let key = |code, modifiers| KeyEvent::new(code, modifiers);
+    app.execute_command(Command::SearchFind);
+    for ch in "query".chars() {
+        app.handle_key(key(KeyCode::Char(ch), KeyModifiers::NONE));
+    }
+    app.handle_key(key(KeyCode::Char('a'), KeyModifiers::CONTROL));
+    assert!(
+        app.overlay.as_ref().unwrap().base().field_selected,
+        "Ctrl+A selects the find field"
+    );
+    app.handle_key(key(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    app.handle_key(key(KeyCode::Backspace, KeyModifiers::SUPER));
+    assert_eq!(app.overlay.as_ref().unwrap().input(), "");
+    assert_eq!(editor_text(&app), "document stays");
+    assert_eq!(cursor_at(&app), (0, 14));
+}
+
+#[test]
+fn palette_hints_show_the_line_keys_that_work_here() {
+    let ids = [
+        "edit.selectAll",
+        "editor.cursorLineStart",
+        "editor.cursorLineEnd",
+        "editor.deleteToLineStart",
+    ];
+    let hint = |app: &App, id: &str| app.palette_keys(ids.into_iter()).get(id).cloned();
+    let (_home, app) = line_edit_app("text");
+    assert_eq!(hint(&app, "edit.selectAll").as_deref(), Some("Ctrl+A"));
+    // Hints name the key as each system's keyboard does.
+    let cmd = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Super"
+    };
+    assert_eq!(
+        hint(&app, "editor.cursorLineStart"),
+        Some(format!("Ctrl+{cmd}+Left"))
+    );
+    assert_eq!(
+        hint(&app, "editor.cursorLineEnd"),
+        Some(format!("Ctrl+{cmd}+Right"))
+    );
+    assert_eq!(
+        hint(&app, "editor.deleteToLineStart").as_deref(),
+        Some("Ctrl+U")
+    );
+}
+
+#[test]
+fn line_keys_leave_a_markdown_preview_alone() {
+    let (_home, mut app) = test_app();
+    let readme = app.workspace.join("README.md");
+    std::fs::write(&readme, "# Title\n\nSome text\n").unwrap();
+    app.open_file(&readme);
+    app.focus = Focus::Main;
+    assert!(app.workbench.active_editor().unwrap().is_previewing());
+    let key = |code, modifiers| KeyEvent::new(code, modifiers);
+    for event in [
+        key(KeyCode::Char('u'), KeyModifiers::CONTROL),
+        key(KeyCode::Right, KeyModifiers::CONTROL | KeyModifiers::SUPER),
+        key(KeyCode::Backspace, KeyModifiers::SUPER),
+        key(KeyCode::Delete, KeyModifiers::SUPER),
+        key(KeyCode::Right, KeyModifiers::SUPER),
+    ] {
+        app.handle_input_key(event);
+        let editor = app.workbench.active_editor().unwrap();
+        assert!(editor.is_previewing(), "{event:?} left the preview");
+        assert_eq!(editor.document.text(), "# Title\n\nSome text\n");
+    }
+}

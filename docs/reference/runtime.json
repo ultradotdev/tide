@@ -413,6 +413,54 @@
       "paletteVisible": true
     },
     {
+      "canonical": "editor.cursorLineEnd",
+      "category": "Editor",
+      "description": "Move each cursor to the end of its line",
+      "id": "editor.cursorLineEnd",
+      "label": "Go to Line End",
+      "paletteVisible": true
+    },
+    {
+      "canonical": "editor.cursorLineEndSelect",
+      "category": "Editor",
+      "description": "Extend each selection to the end of its line",
+      "id": "editor.cursorLineEndSelect",
+      "label": "Select to Line End",
+      "paletteVisible": true
+    },
+    {
+      "canonical": "editor.cursorLineStart",
+      "category": "Editor",
+      "description": "Move each cursor to its line's first non-blank character, then to column 0",
+      "id": "editor.cursorLineStart",
+      "label": "Go to Line Start",
+      "paletteVisible": true
+    },
+    {
+      "canonical": "editor.cursorLineStartSelect",
+      "category": "Editor",
+      "description": "Extend each selection to its line's first non-blank character, then to column 0",
+      "id": "editor.cursorLineStartSelect",
+      "label": "Select to Line Start",
+      "paletteVisible": true
+    },
+    {
+      "canonical": "editor.deleteToLineEnd",
+      "category": "Editor",
+      "description": "Delete from each cursor to the end of its line, or the selection",
+      "id": "editor.deleteToLineEnd",
+      "label": "Delete to Line End",
+      "paletteVisible": true
+    },
+    {
+      "canonical": "editor.deleteToLineStart",
+      "category": "Editor",
+      "description": "Delete from each cursor back to the start of its line, or the selection",
+      "id": "editor.deleteToLineStart",
+      "label": "Delete to Line Start",
+      "paletteVisible": true
+    },
+    {
       "canonical": "editor.duplicateLine",
       "category": "Editor",
       "description": "Copy the lines under each cursor below them",
@@ -3034,6 +3082,26 @@
       "key": "ctrl+l"
     },
     {
+      "command": "editor.cursorLineStart",
+      "key": "ctrl+meta+left",
+      "when": "editorFocus && !modalFocus"
+    },
+    {
+      "command": "editor.cursorLineEnd",
+      "key": "ctrl+meta+right",
+      "when": "editorFocus && !modalFocus"
+    },
+    {
+      "command": "editor.cursorLineStartSelect",
+      "key": "ctrl+shift+meta+left",
+      "when": "editorFocus && !modalFocus"
+    },
+    {
+      "command": "editor.cursorLineEndSelect",
+      "key": "ctrl+shift+meta+right",
+      "when": "editorFocus && !modalFocus"
+    },
+    {
       "command": "file.new",
       "key": "ctrl+n"
     },
@@ -3209,6 +3277,11 @@
     {
       "command": "editor.nextTab",
       "key": "ctrl+tab"
+    },
+    {
+      "command": "editor.deleteToLineStart",
+      "key": "ctrl+u",
+      "when": "editorFocus && !modalFocus"
     },
     {
       "command": "edit.paste",
@@ -3474,6 +3547,21 @@
       "key": "meta+a"
     },
     {
+      "command": "editor.cursorLineStart",
+      "key": "meta+left",
+      "when": "editorFocus && !modalFocus"
+    },
+    {
+      "command": "editor.cursorLineEnd",
+      "key": "meta+right",
+      "when": "editorFocus && !modalFocus"
+    },
+    {
+      "command": "editor.deleteToLineStart",
+      "key": "meta+backspace",
+      "when": "editorFocus && !modalFocus"
+    },
+    {
       "command": "edit.copy",
       "key": "meta+c"
     },
@@ -3485,6 +3573,11 @@
     {
       "command": "edit.selectNextMatch",
       "key": "meta+d"
+    },
+    {
+      "command": "editor.deleteToLineEnd",
+      "key": "meta+delete",
+      "when": "editorFocus && !modalFocus"
     },
     {
       "command": "workbench.commandPalette",
@@ -3546,6 +3639,16 @@
     {
       "command": "pane.addPanel",
       "key": "shift+meta+a"
+    },
+    {
+      "command": "editor.cursorLineStartSelect",
+      "key": "shift+meta+left",
+      "when": "editorFocus && !modalFocus"
+    },
+    {
+      "command": "editor.cursorLineEndSelect",
+      "key": "shift+meta+right",
+      "when": "editorFocus && !modalFocus"
     },
     {
       "command": "search.findInFiles",

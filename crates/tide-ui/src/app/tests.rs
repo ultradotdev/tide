@@ -23,6 +23,7 @@ mod files;
 mod git;
 mod help;
 mod input;
+mod keybindings;
 mod lines;
 mod lsp;
 mod overlays;

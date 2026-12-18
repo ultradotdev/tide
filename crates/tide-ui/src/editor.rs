@@ -3129,6 +3129,38 @@ impl EditorState {
         }
     }
 
+    /// Deletes from each cursor back to its line's start, or on to its end, as
+    /// Cmd+Backspace and Cmd+Delete do on macOS. A cursor already at that edge joins its
+    /// line with the neighbouring one; a selection is deleted as it is.
+    pub fn delete_to_line_edge(&mut self, end: bool) {
+        let selected = self
+            .document
+            .selection_positions()
+            .is_some_and(|(start, end)| start != end);
+        if !selected {
+            if end {
+                self.end(true);
+            } else {
+                // Column 0, not the smart Home stop at the indent.
+                self.follow_cursor = true;
+                let edge = |_: &Document, position: Position| Position::new(position.line, 0);
+                if self.extra_cursors().is_empty() {
+                    let cursor = self.document.cursor().position;
+                    self.document
+                        .move_cursor_to(Position::new(cursor.line, 0), true);
+                } else {
+                    self.move_cursors(true, edge);
+                }
+            }
+        }
+        // An empty selection is at the line's edge: Delete and Backspace join the lines.
+        if end {
+            self.delete_forward();
+        } else {
+            self.backspace();
+        }
+    }
+
     pub fn end(&mut self, extend: bool) {
         self.follow_cursor = true;
         if self.extra_cursors().is_empty() {

@@ -40,6 +40,21 @@
   { "key": "ctrl+a", "command": "edit.selectAll" }, // Select all
   { "key": "meta+a", "command": "edit.selectAll" }, // Select all (macOS)
 
+  // Line start and end. Home and End need no binding. A Mac keyboard has neither, and
+  // macOS keeps Ctrl+Left and Ctrl+Right for switching desktops, so Ctrl+Cmd+Left and
+  // Right go to the line's edges where the terminal passes Cmd on.
+  { "key": "ctrl+meta+left", "command": "editor.cursorLineStart", "when": "editorFocus && !modalFocus" }, // Line start (macOS)
+  { "key": "ctrl+meta+right", "command": "editor.cursorLineEnd", "when": "editorFocus && !modalFocus" }, // Line end (macOS)
+  { "key": "ctrl+shift+meta+left", "command": "editor.cursorLineStartSelect", "when": "editorFocus && !modalFocus" }, // Select to line start (macOS)
+  { "key": "ctrl+shift+meta+right", "command": "editor.cursorLineEndSelect", "when": "editorFocus && !modalFocus" }, // Select to line end (macOS)
+  { "key": "meta+left", "command": "editor.cursorLineStart", "when": "editorFocus && !modalFocus" }, // Line start (macOS, kitty keyboard protocol)
+  { "key": "meta+right", "command": "editor.cursorLineEnd", "when": "editorFocus && !modalFocus" }, // Line end (macOS, kitty keyboard protocol)
+  { "key": "shift+meta+left", "command": "editor.cursorLineStartSelect", "when": "editorFocus && !modalFocus" }, // Select to line start (macOS, kitty keyboard protocol)
+  { "key": "shift+meta+right", "command": "editor.cursorLineEndSelect", "when": "editorFocus && !modalFocus" }, // Select to line end (macOS, kitty keyboard protocol)
+  { "key": "ctrl+u", "command": "editor.deleteToLineStart", "when": "editorFocus && !modalFocus" }, // Delete to line start (readline; Ghostty and iTerm2 Natural Text Editing send Cmd+Backspace as Ctrl+U)
+  { "key": "meta+backspace", "command": "editor.deleteToLineStart", "when": "editorFocus && !modalFocus" }, // Delete to line start (macOS, kitty keyboard protocol)
+  { "key": "meta+delete", "command": "editor.deleteToLineEnd", "when": "editorFocus && !modalFocus" }, // Delete to line end (macOS, kitty keyboard protocol)
+
   // Multi-cursor and selection
   { "key": "ctrl+d", "command": "edit.selectNextMatch" }, // Select next occurrence
   { "key": "meta+d", "command": "edit.selectNextMatch" }, // Select next occurrence (macOS)
