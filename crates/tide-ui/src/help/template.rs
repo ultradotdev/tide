@@ -152,6 +152,9 @@ fn context_name(when: &str) -> String {
     match when {
         "editorFocus" => "While editing".into(),
         "!editorFocus" => "Outside the editor".into(),
+        // Editor keys that leave a dialog over the editor, such as Find, its own keys.
+        "editorFocus && !modalFocus" => "While editing".into(),
+        "editorFocus && !modalFocus && isMac" => "While editing on macOS".into(),
         "editorHasMultipleCursors" => "Editor with multiple cursors".into(),
         "fileTreeFocus" => "Explorer".into(),
         "gitPanelFocus" => "Source Control".into(),

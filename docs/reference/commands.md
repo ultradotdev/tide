@@ -86,6 +86,8 @@ Every command is in the command palette (`Ctrl+K` or `Ctrl+Shift+P`): type part 
 | Add Cursor Below | `Ctrl+Alt+Down` | `editor.addCursorBelow` |
 | Add Line Comment | — | `editor.commentLine` |
 | Clear Cursors | `Esc` | `editor.clearCursors` |
+| Delete to Line End | `Cmd+Delete` | `editor.deleteToLineEnd` |
+| Delete to Line Start | `Ctrl+U` | `editor.deleteToLineStart` |
 | Duplicate Line | `Ctrl+Alt+D` | `editor.duplicateLine` |
 | Duplicate Selection | `Ctrl+Shift+D` | `editor.duplicateSelection` |
 | Fold | `Ctrl+Shift+[` | `editor.fold` |
@@ -95,10 +97,14 @@ Every command is in the command palette (`Ctrl+K` or `Ctrl+Shift+P`): type part 
 | Fold Level 3 | — | `editor.foldLevel3` |
 | Format Document | — | `editor.formatDocument` |
 | Format Selection | — | `editor.formatSelection` |
+| Go to Line End | `Ctrl+E` | `editor.cursorLineEnd` |
+| Go to Line Start | `Ctrl+A` | `editor.cursorLineStart` |
 | Remove Line Comment | — | `editor.uncommentLine` |
 | Rename Symbol | `F2` | `lsp.rename` |
 | Restart Language Server | — | `lsp.restartServer` |
 | Select Line | `Ctrl+L` | `editor.selectLine` |
+| Select to Line End | `Shift+Cmd+Right` | `editor.cursorLineEndSelect` |
+| Select to Line Start | `Shift+Cmd+Left` | `editor.cursorLineStartSelect` |
 | Show Code Actions | `Ctrl+.` | `lsp.codeActions` |
 | Show Hover | `Ctrl+I` | `lsp.showHover` |
 | Sort Lines Ascending | — | `editor.sortLinesAscending` |

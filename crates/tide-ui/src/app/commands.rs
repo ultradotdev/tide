@@ -348,6 +348,20 @@ impl App {
                 }
             }
             Command::EditorSelectLine => self.with_active_editor(EditorState::select_line),
+            Command::EditorCursorLineStart => self.with_active_editor(|editor| editor.home(false)),
+            Command::EditorCursorLineEnd => self.with_active_editor(|editor| editor.end(false)),
+            Command::EditorCursorLineStartSelect => {
+                self.with_active_editor(|editor| editor.home(true));
+            }
+            Command::EditorCursorLineEndSelect => {
+                self.with_active_editor(|editor| editor.end(true))
+            }
+            Command::EditorDeleteToLineStart | Command::EditorDeleteToLineEnd => {
+                self.edit_lines(|editor, _| {
+                    editor.delete_to_line_edge(command == Command::EditorDeleteToLineEnd);
+                    None
+                });
+            }
             Command::EditMoveLinesUp | Command::EditMoveLinesDown => {
                 self.edit_lines(|editor, _| {
                     editor.move_lines(command == Command::EditMoveLinesUp);

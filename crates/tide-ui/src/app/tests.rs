@@ -110,7 +110,7 @@ pub(super) fn test_app_with(jobs: Jobs) -> (tempfile::TempDir, App) {
     std::fs::create_dir_all(&workspace).unwrap();
     let paths = Paths::from_env(home.path(), |_| None);
     welcome_seen(&paths);
-    let app = App::new(AppConfig {
+    let mut app = App::new(AppConfig {
         workspace,
         initial_file: None,
         initial_folder: None,
@@ -123,6 +123,8 @@ pub(super) fn test_app_with(jobs: Jobs) -> (tempfile::TempDir, App) {
         install: crate::help::Install::Unknown { executable: None },
     })
     .unwrap();
+    // The same bindings on every host; tests that need macOS keys opt in.
+    app.mac = false;
     (home, app)
 }
 

@@ -139,16 +139,16 @@ Many terminals cannot distinguish Ctrl+Shift combinations or send Cmd at all, so
 | `Ctrl+Shift+,`, `Ctrl+Alt+K` | Open Keyboard Shortcuts | `workbench.openKeybindings` |
 | `Ctrl+Alt+R` | Select Color Theme | `workbench.selectTheme` |
 
-### Editor with multiple cursors
-
-| Keys | Action | Command |
-| --- | --- | --- |
-| `Esc` | Clear Cursors | `editor.clearCursors` |
-
 ### While editing
 
 | Keys | Action | Command |
 | --- | --- | --- |
+| `Cmd+Left` | Go to Line Start | `editor.cursorLineStart` |
+| `Cmd+Right` | Go to Line End | `editor.cursorLineEnd` |
+| `Shift+Cmd+Left` | Select to Line Start | `editor.cursorLineStartSelect` |
+| `Shift+Cmd+Right` | Select to Line End | `editor.cursorLineEndSelect` |
+| `Ctrl+U`, `Cmd+Backspace` | Delete to Line Start | `editor.deleteToLineStart` |
+| `Cmd+Delete` | Delete to Line End | `editor.deleteToLineEnd` |
 | `Ctrl+Shift+Up` | Move Line Up | `edit.moveLinesUp` |
 | `Ctrl+Shift+Down` | Move Line Down | `edit.moveLinesDown` |
 | `Shift+Cmd+K` | Delete Line | `edit.deleteLine` |
@@ -156,6 +156,19 @@ Many terminals cannot distinguish Ctrl+Shift combinations or send Cmd at all, so
 | `Ctrl+F12` | Go to Implementation | `lsp.goToImplementation` |
 | `F2` | Rename Symbol | `lsp.rename` |
 | `Ctrl+.` | Show Code Actions | `lsp.codeActions` |
+
+### While editing on macOS
+
+| Keys | Action | Command |
+| --- | --- | --- |
+| `Ctrl+A` | Go to Line Start | `editor.cursorLineStart` |
+| `Ctrl+E` | Go to Line End | `editor.cursorLineEnd` |
+
+### Editor with multiple cursors
+
+| Keys | Action | Command |
+| --- | --- | --- |
+| `Esc` | Clear Cursors | `editor.clearCursors` |
 
 ### Terminal
 
