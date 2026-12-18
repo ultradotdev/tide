@@ -403,13 +403,19 @@ fn palette_hints_show_the_line_keys_that_work_here() {
     let hint = |app: &App, id: &str| app.palette_keys(ids.into_iter()).get(id).cloned();
     let (_home, app) = line_edit_app("text");
     assert_eq!(hint(&app, "edit.selectAll").as_deref(), Some("Ctrl+A"));
+    // Hints name the key as each system's keyboard does.
+    let cmd = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Super"
+    };
     assert_eq!(
-        hint(&app, "editor.cursorLineStart").as_deref(),
-        Some("Ctrl+Cmd+Left")
+        hint(&app, "editor.cursorLineStart"),
+        Some(format!("Ctrl+{cmd}+Left"))
     );
     assert_eq!(
-        hint(&app, "editor.cursorLineEnd").as_deref(),
-        Some("Ctrl+Cmd+Right")
+        hint(&app, "editor.cursorLineEnd"),
+        Some(format!("Ctrl+{cmd}+Right"))
     );
     assert_eq!(
         hint(&app, "editor.deleteToLineStart").as_deref(),
