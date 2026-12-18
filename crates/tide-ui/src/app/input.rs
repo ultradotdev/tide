@@ -291,9 +291,7 @@ impl App {
     }
 
     pub(super) fn eval_when(&self, expression: &str) -> bool {
-        let context = |name: &str| self.context_active(name);
-        let mut parser = WhenParser::new(expression, &context);
-        parser.parse().unwrap_or(false)
+        eval_when_with(expression, &|name: &str| self.context_active(name))
     }
 
     pub(super) fn context_active(&self, name: &str) -> bool {
@@ -944,6 +942,13 @@ pub(super) fn unshift_char(ch: char) -> Option<char> {
         '+' => Some('='),
         _ => None,
     }
+}
+
+/// Evaluates a `when` expression against `context`, as key resolution does.
+pub(super) fn eval_when_with(expression: &str, context: &dyn Fn(&str) -> bool) -> bool {
+    WhenParser::new(expression, context)
+        .parse()
+        .unwrap_or(false)
 }
 
 pub(super) struct WhenParser<'a> {
