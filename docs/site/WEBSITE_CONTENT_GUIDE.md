@@ -6,7 +6,7 @@
 
 **Description:** Code, Git, databases, terminal, editing, agent CLIs and more, all in one terminal-native workspace.
 
-Use **Tide** as the product name and **Tide by Ultra.dev** as the endorsement. Label version 0.14.1 as the current release.
+Use **Tide** as the product name and **Tide by Ultra.dev** as the endorsement. Label version 0.14.2 as the current release.
 
 ## Permitted claims
 
@@ -23,4 +23,4 @@ Treat product identity, release status, platform support, artifact filenames, co
 
 ## Verification
 
-Generated from source content hash `523705aa20d190672f466d8b9f6a01f44b3cc70903481aab22263aedf4bfebcb` and last verified against Git `e8c4787c077ec35bcf0e3e1a8d6bdf6f2db2b6b0`.
+Generated from source content hash `69dcf40168a2d74a84ece20b9c4dd9ae761fa59b89d854ee7c15ff748533cc2b` and last verified against Git `0ca18e6b8b55bf9c7043b7b37691737e6b1ff20d`.
