@@ -348,6 +348,16 @@ impl App {
                 }
             }
             Command::EditorSelectLine => self.with_active_editor(EditorState::select_line),
+            Command::EditorCursorLineStart
+            | Command::EditorCursorLineEnd
+            | Command::EditorCursorLineStartSelect
+            | Command::EditorCursorLineEndSelect
+            | Command::EditorDeleteToLineStart
+            | Command::EditorDeleteToLineEnd
+                if self
+                    .workbench
+                    .active_editor()
+                    .is_some_and(EditorState::is_previewing) => {}
             Command::EditorCursorLineStart => self.with_active_editor(|editor| editor.home(false)),
             Command::EditorCursorLineEnd => self.with_active_editor(|editor| editor.end(false)),
             Command::EditorCursorLineStartSelect => {
@@ -1002,6 +1012,13 @@ fn preview_leaves_for(command: Command) -> bool {
             && !matches!(
                 command,
                 Command::EditorSwitchTab
+                    // Cmd+Left, Ctrl+U and the like do nothing in a preview, as Home does.
+                    | Command::EditorCursorLineStart
+                    | Command::EditorCursorLineEnd
+                    | Command::EditorCursorLineStartSelect
+                    | Command::EditorCursorLineEndSelect
+                    | Command::EditorDeleteToLineStart
+                    | Command::EditorDeleteToLineEnd
                     | Command::EditorSwitchTabAllPanes
                     | Command::EditorMoveTabToPane
                     | Command::EditorMoveTabToNextPane

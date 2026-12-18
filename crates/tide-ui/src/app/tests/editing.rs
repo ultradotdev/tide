@@ -454,3 +454,27 @@ fn palette_hints_show_the_line_keys_that_work_here() {
         Some("Ctrl+U")
     );
 }
+
+#[test]
+fn line_keys_leave_a_markdown_preview_alone() {
+    let (_home, mut app) = test_app();
+    app.mac = true;
+    let readme = app.workspace.join("README.md");
+    std::fs::write(&readme, "# Title\n\nSome text\n").unwrap();
+    app.open_file(&readme);
+    app.focus = Focus::Main;
+    assert!(app.workbench.active_editor().unwrap().is_previewing());
+    let key = |code, modifiers| KeyEvent::new(code, modifiers);
+    for event in [
+        key(KeyCode::Char('u'), KeyModifiers::CONTROL),
+        key(KeyCode::Char('e'), KeyModifiers::CONTROL),
+        key(KeyCode::Backspace, KeyModifiers::SUPER),
+        key(KeyCode::Delete, KeyModifiers::SUPER),
+        key(KeyCode::Right, KeyModifiers::SUPER),
+    ] {
+        app.handle_input_key(event);
+        let editor = app.workbench.active_editor().unwrap();
+        assert!(editor.is_previewing(), "{event:?} left the preview");
+        assert_eq!(editor.document.text(), "# Title\n\nSome text\n");
+    }
+}
