@@ -365,16 +365,15 @@ fn keyboard_navigates_between_main_panes() {
         panes[1],
         "Ctrl+2 did not focus pane 2"
     );
-    // In an editor, Alt+Right moves by word and Ctrl+Alt+Right to the line's end, so
-    // both stay in the pane.
+    // In an editor, Alt+Right moves by word; Ctrl+Alt+Right moves between panes.
     app.handle_key(KeyEvent::new(
         KeyCode::Right,
         KeyModifiers::CONTROL | KeyModifiers::ALT,
     ));
     assert_eq!(
         app.workbench.focused(),
-        panes[1],
-        "Ctrl+Alt+Right left the editor's pane"
+        panes[0],
+        "Ctrl+Alt+Right did not cycle panes"
     );
 }
 

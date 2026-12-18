@@ -231,22 +231,22 @@ fn editor_text(app: &App) -> String {
 }
 
 #[test]
-fn ctrl_option_and_cmd_arrows_reach_the_line_start_and_end() {
+fn ctrl_cmd_and_cmd_arrows_reach_the_line_start_and_end() {
     let (_home, mut app) = line_edit_app("    let value = 1;\nnext");
     let key = |code, modifiers| KeyEvent::new(code, modifiers);
-    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    let ctrl_cmd = KeyModifiers::CONTROL | KeyModifiers::SUPER;
     app.handle_input_key(key(KeyCode::Up, KeyModifiers::NONE));
     assert_eq!(cursor_at(&app), (0, 4));
 
-    // Ctrl+Option+Left and Right, which macOS leaves to the terminal.
-    app.handle_input_key(key(KeyCode::Right, ctrl_alt));
+    // Ctrl+Cmd+Left and Right, which macOS leaves to the terminal.
+    app.handle_input_key(key(KeyCode::Right, ctrl_cmd));
     assert_eq!(cursor_at(&app), (0, 18));
-    app.handle_input_key(key(KeyCode::Left, ctrl_alt));
+    app.handle_input_key(key(KeyCode::Left, ctrl_cmd));
     assert_eq!(cursor_at(&app), (0, 4), "first stop is the indent");
-    app.handle_input_key(key(KeyCode::Left, ctrl_alt));
+    app.handle_input_key(key(KeyCode::Left, ctrl_cmd));
     assert_eq!(cursor_at(&app), (0, 0), "then column 0");
-    app.handle_input_key(key(KeyCode::Right, ctrl_alt));
-    app.handle_input_key(key(KeyCode::Left, ctrl_alt | KeyModifiers::SHIFT));
+    app.handle_input_key(key(KeyCode::Right, ctrl_cmd));
+    app.handle_input_key(key(KeyCode::Left, ctrl_cmd | KeyModifiers::SHIFT));
     let selection = app
         .workbench
         .active_editor()
@@ -256,7 +256,7 @@ fn ctrl_option_and_cmd_arrows_reach_the_line_start_and_end() {
         .unwrap();
     assert_eq!((selection.0.column, selection.1.column), (4, 18));
     app.handle_input_key(key(KeyCode::Left, KeyModifiers::NONE));
-    app.handle_input_key(key(KeyCode::Right, ctrl_alt | KeyModifiers::SHIFT));
+    app.handle_input_key(key(KeyCode::Right, ctrl_cmd | KeyModifiers::SHIFT));
     let selection = app
         .workbench
         .active_editor()
@@ -285,7 +285,7 @@ fn ctrl_option_and_cmd_arrows_reach_the_line_start_and_end() {
 }
 
 #[test]
-fn ctrl_a_selects_all_and_ctrl_option_arrows_move_panes_outside_the_editor() {
+fn ctrl_a_selects_all_and_ctrl_option_arrows_still_move_panes() {
     let (_home, mut app) = line_edit_app("alpha\nbeta");
     let key = |code, modifiers| KeyEvent::new(code, modifiers);
     app.handle_input_key(key(KeyCode::Char('a'), KeyModifiers::CONTROL));
@@ -305,11 +305,11 @@ fn ctrl_a_selects_all_and_ctrl_option_arrows_move_panes_outside_the_editor() {
         Some(ModalKind::CommandPalette)
     );
 
-    // Outside the editor, Ctrl+Option+Left and Right still move pane focus.
+    // Ctrl+Option+Left and Right move pane focus, in the editor and outside it.
     let (_home, mut app) = line_edit_app("alpha");
     assert_eq!(
         app.resolve_binding("ctrl+alt+left"),
-        Some(BindingAction::Run(Command::EditorCursorLineStart))
+        Some(BindingAction::Run(Command::WorkbenchFocusPaneLeft))
     );
     app.focus = Focus::Sidebar;
     assert_eq!(
@@ -405,11 +405,11 @@ fn palette_hints_show_the_line_keys_that_work_here() {
     assert_eq!(hint(&app, "edit.selectAll").as_deref(), Some("Ctrl+A"));
     assert_eq!(
         hint(&app, "editor.cursorLineStart").as_deref(),
-        Some("Ctrl+Alt+Left")
+        Some("Ctrl+Cmd+Left")
     );
     assert_eq!(
         hint(&app, "editor.cursorLineEnd").as_deref(),
-        Some("Ctrl+Alt+Right")
+        Some("Ctrl+Cmd+Right")
     );
     assert_eq!(
         hint(&app, "editor.deleteToLineStart").as_deref(),
@@ -428,7 +428,7 @@ fn line_keys_leave_a_markdown_preview_alone() {
     let key = |code, modifiers| KeyEvent::new(code, modifiers);
     for event in [
         key(KeyCode::Char('u'), KeyModifiers::CONTROL),
-        key(KeyCode::Right, KeyModifiers::CONTROL | KeyModifiers::ALT),
+        key(KeyCode::Right, KeyModifiers::CONTROL | KeyModifiers::SUPER),
         key(KeyCode::Backspace, KeyModifiers::SUPER),
         key(KeyCode::Delete, KeyModifiers::SUPER),
         key(KeyCode::Right, KeyModifiers::SUPER),
