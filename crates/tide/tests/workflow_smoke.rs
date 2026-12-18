@@ -735,12 +735,7 @@ fn git_diff_mouse_edit_stages_custom_text_without_touching_working_file() {
     };
     click(&mut session, position(&snapshot, "Edit [e]", None, 0));
     wait_screen(&session, &mut screen, |s| s.text().contains("Edit hunk:"));
-    // Select all from the palette: on macOS, Ctrl+A in an editor goes to the line start.
-    session.write(F1).unwrap();
-    wait_screen(&session, &mut screen, |s| {
-        s.text().contains("Command Palette")
-    });
-    session.write(b"Select All\r").unwrap();
+    session.write(&[0x01]).unwrap();
     session.write(b"\x1b[200~STAGED_CUSTOM\n\x1b[201~").unwrap();
     session.write(&[0x13]).unwrap();
     wait_screen(&session, &mut screen, |s| {

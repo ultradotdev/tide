@@ -24,7 +24,7 @@ Exactly one region has keyboard focus at a time.
 | Next main pane | `Ctrl+]` or `F7` |
 | Previous main pane | `Ctrl+[` or `F8` |
 | First, second or third main pane | `Ctrl+1` or `Alt+1`, `Ctrl+2` or `Alt+2`, `Ctrl+3` or `Alt+3` |
-| The pane to the left or right | `Alt+Left` or `Ctrl+Alt+Left`, `Alt+Right` or `Ctrl+Alt+Right` |
+| The pane to the left or right | `Ctrl+Alt+Left` or `Alt+Left`, `Ctrl+Alt+Right` or `Alt+Right` |
 | The pane above or below | `Ctrl+Alt+Up` or `Alt+Up`, `Ctrl+Alt+Down` or `Alt+Down` |
 | Explorer | `Ctrl+Alt+E` |
 | Source Control | `Ctrl+Shift+G` or `Ctrl+Alt+G` |

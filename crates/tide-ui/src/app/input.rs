@@ -335,7 +335,6 @@ impl App {
             "agentsFocus" => self.focus == Focus::Agents,
             "terminalFocus" => self.focus_in_terminal(),
             "modalFocus" => self.overlay.is_some(),
-            "isMac" => self.mac,
             _ => false,
         }
     }

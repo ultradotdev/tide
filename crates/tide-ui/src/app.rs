@@ -392,8 +392,6 @@ pub struct App {
     /// The entries from the user's keybindings file, which help pages list first.
     user_keybindings: Vec<Keybinding>,
     install: crate::help::Install,
-    /// Whether `isMac` keybindings apply: true on macOS. Tests set it to check both.
-    mac: bool,
     /// Opens a URL in the desktop browser; tests substitute a recorder.
     url_opener: fn(&str) -> Result<(), String>,
     /// Reads the latest release tag on demand; tests substitute one without network access.
@@ -568,7 +566,6 @@ impl App {
             keybindings,
             user_keybindings,
             install: config.install,
-            mac: cfg!(target_os = "macos"),
             url_opener: crate::help::open_url,
             latest_release: crate::help::latest_release,
             path_revealer: crate::help::reveal_path,

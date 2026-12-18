@@ -2785,11 +2785,23 @@
     },
     {
       "command": "workbench.focusPaneLeft",
-      "key": "ctrl+alt+left"
+      "key": "ctrl+alt+left",
+      "when": "!editorFocus"
+    },
+    {
+      "command": "editor.cursorLineStart",
+      "key": "ctrl+alt+left",
+      "when": "editorFocus && !modalFocus"
     },
     {
       "command": "workbench.focusPaneRight",
-      "key": "ctrl+alt+right"
+      "key": "ctrl+alt+right",
+      "when": "!editorFocus"
+    },
+    {
+      "command": "editor.cursorLineEnd",
+      "key": "ctrl+alt+right",
+      "when": "editorFocus && !modalFocus"
     },
     {
       "command": "editor.addCursorAbove",
@@ -2851,6 +2863,16 @@
     {
       "command": "file.saveAs",
       "key": "ctrl+alt+s"
+    },
+    {
+      "command": "editor.cursorLineStartSelect",
+      "key": "ctrl+alt+shift+left",
+      "when": "editorFocus && !modalFocus"
+    },
+    {
+      "command": "editor.cursorLineEndSelect",
+      "key": "ctrl+alt+shift+right",
+      "when": "editorFocus && !modalFocus"
     },
     {
       "command": "file.copyRelativePath",
@@ -3028,11 +3050,6 @@
       "key": "ctrl+a"
     },
     {
-      "command": "editor.cursorLineStart",
-      "key": "ctrl+a",
-      "when": "editorFocus && !modalFocus && isMac"
-    },
-    {
       "command": "workbench.toggleSidebar",
       "key": "ctrl+b"
     },
@@ -3047,11 +3064,6 @@
     {
       "command": "workbench.commandPalette",
       "key": "ctrl+e"
-    },
-    {
-      "command": "editor.cursorLineEnd",
-      "key": "ctrl+e",
-      "when": "editorFocus && !modalFocus && isMac"
     },
     {
       "command": "database.executeQuery",

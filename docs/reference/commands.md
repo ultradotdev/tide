@@ -97,14 +97,14 @@ Every command is in the command palette (`Ctrl+K` or `Ctrl+Shift+P`): type part 
 | Fold Level 3 | — | `editor.foldLevel3` |
 | Format Document | — | `editor.formatDocument` |
 | Format Selection | — | `editor.formatSelection` |
-| Go to Line End | `Ctrl+E` | `editor.cursorLineEnd` |
-| Go to Line Start | `Ctrl+A` | `editor.cursorLineStart` |
+| Go to Line End | `Ctrl+Alt+Right` | `editor.cursorLineEnd` |
+| Go to Line Start | `Ctrl+Alt+Left` | `editor.cursorLineStart` |
 | Remove Line Comment | — | `editor.uncommentLine` |
 | Rename Symbol | `F2` | `lsp.rename` |
 | Restart Language Server | — | `lsp.restartServer` |
 | Select Line | `Ctrl+L` | `editor.selectLine` |
-| Select to Line End | `Shift+Cmd+Right` | `editor.cursorLineEndSelect` |
-| Select to Line Start | `Shift+Cmd+Left` | `editor.cursorLineStartSelect` |
+| Select to Line End | `Ctrl+Alt+Shift+Right` | `editor.cursorLineEndSelect` |
+| Select to Line Start | `Ctrl+Alt+Shift+Left` | `editor.cursorLineStartSelect` |
 | Show Code Actions | `Ctrl+.` | `lsp.codeActions` |
 | Show Hover | `Ctrl+I` | `lsp.showHover` |
 | Sort Lines Ascending | — | `editor.sortLinesAscending` |
@@ -362,8 +362,8 @@ Every command is in the command palette (`Ctrl+K` or `Ctrl+Shift+P`): type part 
 | Focus Outline | `Ctrl+Alt+U` | `workbench.focusOutline` |
 | Focus Pane Above | `Ctrl+Alt+Up`, `Alt+Up` | `workbench.focusPaneUp` |
 | Focus Pane Below | `Ctrl+Alt+Down`, `Alt+Down` | `workbench.focusPaneDown` |
-| Focus Pane to the Left | `Alt+Left`, `Ctrl+Alt+Left` | `workbench.focusPaneLeft` |
-| Focus Pane to the Right | `Alt+Right`, `Ctrl+Alt+Right` | `workbench.focusPaneRight` |
+| Focus Pane to the Left | `Ctrl+Alt+Left`, `Alt+Left` | `workbench.focusPaneLeft` |
+| Focus Pane to the Right | `Ctrl+Alt+Right`, `Alt+Right` | `workbench.focusPaneRight` |
 | Focus Previous Main Pane | `Ctrl+[`, `F8` | `workbench.focusPreviousPane` |
 | Focus Previous Workbench Region | `Shift+F6`, `Ctrl+Alt+[` | `workbench.focusPreviousRegion` |
 | Focus Second Main Pane | `Ctrl+2`, `Alt+2` | `workbench.focusEditor2` |

@@ -135,8 +135,6 @@ const ALTERNATES: &[(&str, &str)] = &[
     ("alt+left", "workbench.focusPaneLeft"),
     ("alt+up", "workbench.focusPaneUp"),
     ("alt+down", "workbench.focusPaneDown"),
-    ("ctrl+alt+right", "workbench.focusPaneRight"),
-    ("ctrl+alt+left", "workbench.focusPaneLeft"),
     ("alt+1", "workbench.focusEditor1"),
     ("alt+2", "workbench.focusEditor2"),
     ("alt+3", "workbench.focusEditor3"),

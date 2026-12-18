@@ -23,4 +23,4 @@ Treat product identity, release status, platform support, artifact filenames, co
 
 ## Verification
 
-Generated from source content hash `76c6bb489da99f64109a0db639954291f8691361c2de138c7baf59309be0d1e3` and last verified against Git `1042de1cf1dd9bb301787f5b40c5090fbb548126`.
+Generated from source content hash `39d72ab4befba42139a3db5af9954f6617370da86607a13700d35f044d9e9d9b` and last verified against Git `e0e29e8d1917acb220f1c03e38011b8a0a65f1e9`.

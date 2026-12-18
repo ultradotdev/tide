@@ -52,8 +52,6 @@ Many terminals cannot distinguish Ctrl+Shift combinations or send Cmd at all, so
 | `Ctrl+Alt+L` | Focus Timeline | `workbench.focusTimeline` |
 | `Alt+Up` | Focus Pane Above | `workbench.focusPaneUp` |
 | `Alt+Down` | Focus Pane Below | `workbench.focusPaneDown` |
-| `Ctrl+Alt+Right` | Focus Pane to the Right | `workbench.focusPaneRight` |
-| `Ctrl+Alt+Left` | Focus Pane to the Left | `workbench.focusPaneLeft` |
 
 ### Edit
 
@@ -143,10 +141,10 @@ Many terminals cannot distinguish Ctrl+Shift combinations or send Cmd at all, so
 
 | Keys | Action | Command |
 | --- | --- | --- |
-| `Cmd+Left` | Go to Line Start | `editor.cursorLineStart` |
-| `Cmd+Right` | Go to Line End | `editor.cursorLineEnd` |
-| `Shift+Cmd+Left` | Select to Line Start | `editor.cursorLineStartSelect` |
-| `Shift+Cmd+Right` | Select to Line End | `editor.cursorLineEndSelect` |
+| `Ctrl+Alt+Left`, `Cmd+Left` | Go to Line Start | `editor.cursorLineStart` |
+| `Ctrl+Alt+Right`, `Cmd+Right` | Go to Line End | `editor.cursorLineEnd` |
+| `Ctrl+Alt+Shift+Left`, `Shift+Cmd+Left` | Select to Line Start | `editor.cursorLineStartSelect` |
+| `Ctrl+Alt+Shift+Right`, `Shift+Cmd+Right` | Select to Line End | `editor.cursorLineEndSelect` |
 | `Ctrl+U`, `Cmd+Backspace` | Delete to Line Start | `editor.deleteToLineStart` |
 | `Cmd+Delete` | Delete to Line End | `editor.deleteToLineEnd` |
 | `Ctrl+Shift+Up` | Move Line Up | `edit.moveLinesUp` |
@@ -156,13 +154,6 @@ Many terminals cannot distinguish Ctrl+Shift combinations or send Cmd at all, so
 | `Ctrl+F12` | Go to Implementation | `lsp.goToImplementation` |
 | `F2` | Rename Symbol | `lsp.rename` |
 | `Ctrl+.` | Show Code Actions | `lsp.codeActions` |
-
-### While editing on macOS
-
-| Keys | Action | Command |
-| --- | --- | --- |
-| `Ctrl+A` | Go to Line Start | `editor.cursorLineStart` |
-| `Ctrl+E` | Go to Line End | `editor.cursorLineEnd` |
 
 ### Editor with multiple cursors
 
@@ -275,5 +266,5 @@ Many terminals cannot distinguish Ctrl+Shift combinations or send Cmd at all, so
 | --- | --- | --- |
 | `Ctrl+Alt+Up` | Focus Pane Above | `workbench.focusPaneUp` |
 | `Ctrl+Alt+Down` | Focus Pane Below | `workbench.focusPaneDown` |
-| `Alt+Right` | Focus Pane to the Right | `workbench.focusPaneRight` |
-| `Alt+Left` | Focus Pane to the Left | `workbench.focusPaneLeft` |
+| `Ctrl+Alt+Left`, `Alt+Left` | Focus Pane to the Left | `workbench.focusPaneLeft` |
+| `Ctrl+Alt+Right`, `Alt+Right` | Focus Pane to the Right | `workbench.focusPaneRight` |

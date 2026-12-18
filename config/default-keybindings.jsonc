@@ -40,14 +40,16 @@
   { "key": "ctrl+a", "command": "edit.selectAll" }, // Select all
   { "key": "meta+a", "command": "edit.selectAll" }, // Select all (macOS)
 
-  // Line start and end. Home, End and the arrow keys need no binding; these add the keys
-  // macOS terminals send for Cmd+Left, Cmd+Right and Cmd+Backspace.
+  // Line start and end. Home and End need no binding. Ctrl+Option+Left and Right work in
+  // every terminal; macOS keeps Ctrl+Left and Ctrl+Right for switching desktops.
+  { "key": "ctrl+alt+left", "command": "editor.cursorLineStart", "when": "editorFocus && !modalFocus" }, // Line start
+  { "key": "ctrl+alt+right", "command": "editor.cursorLineEnd", "when": "editorFocus && !modalFocus" }, // Line end
+  { "key": "ctrl+alt+shift+left", "command": "editor.cursorLineStartSelect", "when": "editorFocus && !modalFocus" }, // Select to line start
+  { "key": "ctrl+alt+shift+right", "command": "editor.cursorLineEndSelect", "when": "editorFocus && !modalFocus" }, // Select to line end
   { "key": "meta+left", "command": "editor.cursorLineStart", "when": "editorFocus && !modalFocus" }, // Line start (macOS, kitty keyboard protocol)
   { "key": "meta+right", "command": "editor.cursorLineEnd", "when": "editorFocus && !modalFocus" }, // Line end (macOS, kitty keyboard protocol)
   { "key": "shift+meta+left", "command": "editor.cursorLineStartSelect", "when": "editorFocus && !modalFocus" }, // Select to line start (macOS, kitty keyboard protocol)
   { "key": "shift+meta+right", "command": "editor.cursorLineEndSelect", "when": "editorFocus && !modalFocus" }, // Select to line end (macOS, kitty keyboard protocol)
-  { "key": "ctrl+a", "command": "editor.cursorLineStart", "when": "editorFocus && !modalFocus && isMac" }, // Line start (macOS text fields; Ghostty and iTerm2 Natural Text Editing send Cmd+Left as Ctrl+A)
-  { "key": "ctrl+e", "command": "editor.cursorLineEnd", "when": "editorFocus && !modalFocus && isMac" }, // Line end (macOS text fields; Ghostty and iTerm2 Natural Text Editing send Cmd+Right as Ctrl+E)
   { "key": "ctrl+u", "command": "editor.deleteToLineStart", "when": "editorFocus && !modalFocus" }, // Delete to line start (readline; Ghostty and iTerm2 Natural Text Editing send Cmd+Backspace as Ctrl+U)
   { "key": "meta+backspace", "command": "editor.deleteToLineStart", "when": "editorFocus && !modalFocus" }, // Delete to line start (macOS, kitty keyboard protocol)
   { "key": "meta+delete", "command": "editor.deleteToLineEnd", "when": "editorFocus && !modalFocus" }, // Delete to line end (macOS, kitty keyboard protocol)
@@ -264,5 +266,7 @@
   { "key": "ctrl+alt+a", "command": "agents.openSession" }, // Open any agent session
   { "key": "ctrl+space", "command": "database.complete", "when": "sqlEditorFocus" }, // Complete SQL
   { "key": "ctrl+alt+up", "command": "workbench.focusPaneUp", "when": "!editorFocus" }, // Focus the pane above
-  { "key": "ctrl+alt+down", "command": "workbench.focusPaneDown", "when": "!editorFocus" } // Focus the pane below
+  { "key": "ctrl+alt+down", "command": "workbench.focusPaneDown", "when": "!editorFocus" }, // Focus the pane below
+  { "key": "ctrl+alt+left", "command": "workbench.focusPaneLeft", "when": "!editorFocus" }, // Focus the pane to the left
+  { "key": "ctrl+alt+right", "command": "workbench.focusPaneRight", "when": "!editorFocus" } // Focus the pane to the right
 ]
