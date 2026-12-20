@@ -787,3 +787,58 @@ fn the_palette_shows_a_key_the_terminal_can_send() {
     app.terminal.keyboard_protocol = false;
     assert_eq!(keys(&app), "Ctrl+Alt+T");
 }
+
+#[test]
+fn ctrl_a_selects_and_ctrl_u_clears_the_text_of_the_palette_and_a_prompt() {
+    let ctrl = |ch| KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
+    let (_home, mut app) = test_app();
+    app.execute_command(Command::WorkbenchCommandPalette);
+    type_keys(&mut app, "split");
+    app.handle_key(ctrl('a'));
+    assert!(app.overlay.as_ref().unwrap().base().field_selected);
+    draw_app(&mut app);
+    type_keys(&mut app, "git");
+    assert_eq!(app.overlay.as_ref().unwrap().input(), "git");
+    assert!(!app.overlay.as_ref().unwrap().base().field_selected);
+
+    app.handle_key(ctrl('a'));
+    app.handle_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    assert_eq!(app.overlay.as_ref().unwrap().input(), "");
+
+    type_keys(&mut app, "save");
+    app.handle_key(ctrl('a'));
+    app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE));
+    type_keys(&mut app, ">");
+    assert_eq!(app.overlay.as_ref().unwrap().input(), ">save");
+
+    app.handle_key(ctrl('u'));
+    assert_eq!(app.overlay.as_ref().unwrap().input(), "");
+    let base = app.overlay.as_ref().unwrap().base();
+    assert_eq!(base.filtered.len(), base.items.len(), "clearing refilters");
+
+    numbered_file(&mut app, 20);
+    app.overlay = None;
+    app.open_goto_prompt();
+    app.handle_key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
+    type_keys(&mut app, "2");
+    assert_eq!(app.overlay.as_ref().unwrap().input(), "12");
+    app.handle_key(ctrl('u'));
+    type_keys(&mut app, "7");
+    assert_eq!(app.overlay.as_ref().unwrap().input(), "7");
+}
+
+#[test]
+fn ctrl_a_and_ctrl_u_leave_a_confirm_dialog_alone() {
+    let mut modal = crate::modal::ConfirmModal::new(
+        ConfirmAction::QuitBusy { restart: false },
+        "Quit",
+        "Quit Tide?",
+    );
+    let before = modal.base().action_index;
+    for ch in ['a', 'u'] {
+        let outcome = modal.handle_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL));
+        assert!(matches!(outcome, ModalOutcome::None));
+    }
+    assert!(!modal.base().field_selected);
+    assert_eq!(modal.base().action_index, before);
+}

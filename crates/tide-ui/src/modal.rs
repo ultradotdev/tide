@@ -382,6 +382,15 @@ impl ModalBase {
         self.refilter();
     }
 
+    /// Empties the text field, as Ctrl+U or typing over a selection does.
+    pub fn clear_field(&mut self) {
+        self.pending_submit = false;
+        self.field_selected = false;
+        self.input.clear();
+        self.cursor = 0;
+        self.refilter();
+    }
+
     pub fn backspace(&mut self) {
         self.pending_submit = false;
         let end = self.cursor;
@@ -1063,7 +1072,7 @@ impl ModalBase {
     }
 
     fn render_input(&self, frame: &mut Frame, area: Rect, palette: Palette) {
-        if self.field_selected && matches!(self.kind, ModalKind::Prompt(_)) {
+        if self.field_selected {
             let mut selected = palette;
             selected.input_bg = palette.selection_bg;
             selected.input_fg = palette.selection_fg;
@@ -1811,7 +1820,11 @@ pub trait Modal {
     }
 
     fn paste(&mut self, text: &str) {
-        self.base_mut().push_str(text);
+        let base = self.base_mut();
+        if base.field_selected && !base.actions_focused {
+            base.clear_field();
+        }
+        base.push_str(text);
     }
 
     fn handle_mouse(&mut self, area: Rect, x: u16, y: u16) -> bool {
@@ -1970,9 +1983,59 @@ fn action_key(base: &mut ModalBase, key: KeyEvent) -> Option<KeyOutcome> {
     None
 }
 
+/// Ctrl+A (or Cmd+A) selects a dialog's text and Ctrl+U clears it. While the text
+/// is selected, typing or deleting replaces it and Left/Home or Right/End keep it
+/// with the cursor at that end. True when the key needs nothing more.
+pub(crate) fn field_key(base: &mut ModalBase, key: KeyEvent) -> bool {
+    if base.actions_focused || matches!(base.kind, ModalKind::Confirm(_)) {
+        return false;
+    }
+    let shortcut = key.modifiers.difference(KeyModifiers::SHIFT);
+    if key.code == KeyCode::Char('a')
+        && (shortcut == KeyModifiers::CONTROL || shortcut == KeyModifiers::SUPER)
+    {
+        base.field_selected = !base.input.is_empty();
+        return true;
+    }
+    if key.code == KeyCode::Char('u') && shortcut == KeyModifiers::CONTROL {
+        base.clear_field();
+        return true;
+    }
+    if !base.field_selected {
+        return false;
+    }
+    match key.code {
+        KeyCode::Char(_) if shortcut.is_empty() => {
+            base.clear_field();
+            false
+        }
+        KeyCode::Backspace | KeyCode::Delete => {
+            base.clear_field();
+            true
+        }
+        KeyCode::Left | KeyCode::Home | KeyCode::Right | KeyCode::End => {
+            base.field_selected = false;
+            base.cursor = if matches!(key.code, KeyCode::Left | KeyCode::Home) {
+                0
+            } else {
+                base.input.chars().count()
+            };
+            true
+        }
+        KeyCode::Enter | KeyCode::Esc => false,
+        _ => {
+            base.field_selected = false;
+            false
+        }
+    }
+}
+
 pub(crate) fn default_key(base: &mut ModalBase, key: KeyEvent) -> KeyOutcome {
     if base.kind == ModalKind::Completion && key.code == KeyCode::Tab && key.modifiers.is_empty() {
         return KeyOutcome::Submit;
+    }
+    if field_key(base, key) {
+        return KeyOutcome::None;
     }
     if let Some(outcome) = action_key(base, key) {
         return outcome;
@@ -2398,6 +2461,10 @@ impl FileBrowserModal {
         if let Some(outcome) = action_key(&mut self.base, key) {
             return outcome;
         }
+        if field_key(&mut self.base, key) {
+            self.row_selected = false;
+            return KeyOutcome::None;
+        }
         match key.code {
             KeyCode::Esc => KeyOutcome::Close,
             KeyCode::Enter => {
@@ -2495,49 +2562,6 @@ impl PromptModal {
         base.field_selected = !initial.is_empty();
         Self { base }
     }
-
-    /// Applies `key` to a selected pre-filled value: typing or deleting replaces it,
-    /// and Left/Home or Right/End keep it with the cursor at that end. True when the
-    /// key needs nothing more.
-    fn replace_selection(&mut self, key: KeyEvent) -> bool {
-        if !self.base.field_selected || self.base.actions_focused {
-            return false;
-        }
-        let plain = !key.modifiers.intersects(
-            KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER | KeyModifiers::META,
-        );
-        match key.code {
-            KeyCode::Char(_) if plain => {
-                self.clear_selected();
-                false
-            }
-            KeyCode::Backspace | KeyCode::Delete => {
-                self.clear_selected();
-                true
-            }
-            KeyCode::Left | KeyCode::Home | KeyCode::Right | KeyCode::End => {
-                self.base.field_selected = false;
-                self.base.cursor = if matches!(key.code, KeyCode::Left | KeyCode::Home) {
-                    0
-                } else {
-                    self.base.input.chars().count()
-                };
-                true
-            }
-            KeyCode::Enter | KeyCode::Esc => false,
-            _ => {
-                self.base.field_selected = false;
-                false
-            }
-        }
-    }
-
-    fn clear_selected(&mut self) {
-        self.base.field_selected = false;
-        self.base.input.clear();
-        self.base.cursor = 0;
-        self.base.refilter();
-    }
 }
 
 impl Modal for PromptModal {
@@ -2562,16 +2586,13 @@ impl Modal for PromptModal {
                 save: true,
             });
         }
-        if self.replace_selection(key) {
-            return ModalOutcome::None;
-        }
         let outcome = default_key(&mut self.base, key);
         resolve(self, outcome)
     }
 
     fn paste(&mut self, text: &str) {
         if self.base.field_selected && !self.base.actions_focused {
-            self.clear_selected();
+            self.base.clear_field();
         }
         self.base.push_str(text);
     }
