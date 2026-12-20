@@ -487,23 +487,6 @@ pub fn create_session(
     executable: &Path,
     workspace: &Path,
 ) -> Result<(Vec<String>, Option<String>), String> {
-    if provider == CliProvider::Codex {
-        // The native app-server creates a persistent thread before the CLI is
-        // launched, eliminating ambiguous "new ID since last refresh" matching.
-        // Protocol: https://learn.chatgpt.com/docs/app-server#start-a-thread
-        let result = CodexClient::start(executable, workspace)?.request(
-            "thread/start",
-            json!({"cwd":workspace.display().to_string()}),
-        )?;
-        let id = result
-            .get("thread")
-            .and_then(|thread| thread.get("id"))
-            .and_then(Value::as_str)
-            .filter(|id| safe_session_id(id))
-            .ok_or("Codex did not return a valid thread identity")?
-            .to_owned();
-        return Ok((provider.launch_args(workspace, Some(&id)), Some(id)));
-    }
     if provider != CliProvider::OpenCode {
         return Ok(provider.prepare_new(workspace));
     }
@@ -572,7 +555,6 @@ for line in sys.stdin:
  if r['method']=='thread/list':
   page=r['params']['cursor']
   result={'data':[{'id':'native-2' if page else 'native-1','name':'Actual title','cwd':__WORKSPACE__,'model':'native-model','updatedAt':1700000000}],'nextCursor':None if page else 'page-two'}
- elif r['method']=='thread/start':result={'thread':{'id':'native-new'}}
  else:result={}
  print(json.dumps({'id':r['id'],'result':result}),flush=True)
 "#.replace("__LOG__",&serde_json::to_string(&log.display().to_string()).unwrap()).replace("__WORKSPACE__",&serde_json::to_string(&workspace.display().to_string()).unwrap());
@@ -594,18 +576,11 @@ for line in sys.stdin:
             .request("thread/archive", json!({"threadId":"native-1"}))
             .unwrap();
         drop(client);
+        // Codex saves a thread only once it has a message, so `codex resume` cannot open one
+        // made through `thread/start`. A new session starts the CLI itself, without an ID.
         let (args, id) = create_session(CliProvider::Codex, &executable, &workspace).unwrap();
-        assert_eq!(id.as_deref(), Some("native-new"));
-        assert_eq!(
-            args,
-            vec![
-                "resume",
-                "-C",
-                workspace.to_str().unwrap(),
-                "--",
-                "native-new"
-            ]
-        );
+        assert_eq!(id, None);
+        assert_eq!(args, vec!["-C", workspace.to_str().unwrap()]);
         let calls = std::fs::read_to_string(log).unwrap();
         assert!(
             calls.contains("page-two")

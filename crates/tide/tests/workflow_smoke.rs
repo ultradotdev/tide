@@ -235,13 +235,16 @@ fn terminal_wrapped_quit_dialog_has_safe_keyboard_default_and_real_buttons() {
 
 #[cfg(unix)]
 #[test]
-fn terminal_new_codex_uses_native_identity_and_session_click_focuses_the_existing_cli() {
+fn terminal_new_codex_takes_the_id_codex_saves_and_session_click_focuses_the_existing_cli() {
     use std::os::unix::fs::PermissionsExt;
     let fixture = Fixture::new();
     fixture.preferences(r#"{"tui.agentsSidebar.visible":false}"#);
     let executable = fixture.workspace.join("fake-codex");
     let state = fixture.workspace.join("native-state");
     let launches = fixture.workspace.join("launches");
+    // Codex saves a thread only once it has a message, so a new session starts the CLI
+    // without an ID; the fake saves a thread with a version 7 UUID, as Codex does, when it
+    // starts.
     let script=r#"#!/usr/bin/python3
 import sys,json,os,time
 if sys.argv[1]=='app-server':
@@ -249,14 +252,13 @@ if sys.argv[1]=='app-server':
   r=json.loads(line)
   if 'id' not in r:continue
   result={}
-  if r['method']=='thread/start':
-   with open(__STATE__,'w') as f:f.write('native-fresh')
-   result={'thread':{'id':'native-fresh'}}
-  if r['method']=='thread/list':result={'data':[{'id':'native-fresh','name':'Native fresh','cwd':__WORKSPACE__,'updatedAt':1700000000}] if os.path.exists(__STATE__) else [],'nextCursor':None}
+  if r['method']=='thread/list':result={'data':[{'id':open(__STATE__).read(),'name':'Native fresh','cwd':__WORKSPACE__,'updatedAt':1700000000}] if os.path.exists(__STATE__) else [],'nextCursor':None}
   print(json.dumps({'id':r['id'],'result':result}),flush=True)
 else:
  with open(__LAUNCHES__,'a') as f:f.write(' '.join(sys.argv[1:])+'\n')
- print('CODEX_NATIVE_READY '+sys.argv[-1],flush=True)
+ h='%012x'%int(time.time()*1000)
+ with open(__STATE__,'w') as f:f.write(h[:8]+'-'+h[8:]+'-7000-8000-000000000001')
+ print('CODEX_NATIVE_READY',flush=True)
  time.sleep(30)
 "#.replace("__STATE__",&serde_json::to_string(&state.display().to_string()).unwrap())
         .replace("__WORKSPACE__",&serde_json::to_string(&fixture.workspace.display().to_string()).unwrap())
@@ -278,7 +280,7 @@ else:
     wait_screen(&session, &mut screen, |s| s.text().contains("Open AI CLI"));
     session.write(b"Codex\r").unwrap();
     wait_screen(&session, &mut screen, |s| {
-        s.text().contains("CODEX_NATIVE_READY native-fresh")
+        s.text().contains("CODEX_NATIVE_READY")
     });
     session.write(F1).unwrap();
     wait_screen(&session, &mut screen, |s| {
@@ -291,9 +293,16 @@ else:
     click(&mut session, position(&snapshot, "Native fresh", None, 0));
     quit_from_palette(&mut session, &mut screen);
     let text = std::fs::read_to_string(launches).unwrap();
-    assert_eq!(text.lines().count(), 1);
-    assert!(text.starts_with("resume -C "), "{text}");
-    assert!(text.trim_end().ends_with(" -- native-fresh"), "{text}");
+    assert_eq!(
+        text.lines().count(),
+        1,
+        "the click focused the open tab: {text}"
+    );
+    let workspace = text.trim_end().strip_prefix("-C ").expect(&text);
+    assert_eq!(
+        std::fs::canonicalize(workspace).unwrap(),
+        std::fs::canonicalize(&fixture.workspace).unwrap()
+    );
 }
 
 #[test]

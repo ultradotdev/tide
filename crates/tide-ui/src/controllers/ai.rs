@@ -97,12 +97,13 @@ impl AiController {
         }
     }
 
-    /// Drops finished CLI work and refreshes a visible Agents sidebar every 15 seconds;
-    /// true when it started a refresh.
+    /// Drops finished CLI work and refreshes the session catalog every 15 seconds while the
+    /// Agents sidebar shows or a new Codex tab waits for its session ID; true when it started
+    /// a refresh.
     pub fn tick(&mut self, ui: &mut Ui<'_>) -> bool {
         self.native_tasks.retain(|task| !task.is_finished());
         if !self.agents_loading
-            && self.agents_visible
+            && (self.agents_visible || waiting_for_session_id(ui))
             && self.last_catalog_refresh.elapsed() > Duration::from_secs(15)
         {
             self.refresh_sessions(ui);
@@ -275,7 +276,7 @@ impl AiController {
             ));
             return;
         };
-        if session_id.is_none() && matches!(provider, CliProvider::Codex | CliProvider::OpenCode) {
+        if session_id.is_none() && provider == CliProvider::OpenCode {
             let sender = self.events.clone();
             let workspace = ui.workspace.to_path_buf();
             ui.status(format!(
@@ -348,6 +349,9 @@ impl AiController {
                     },
                 );
                 terminal.ai_provider = Some(provider.id().to_owned());
+                if session_id.is_none() && provider == CliProvider::Codex {
+                    terminal.ai_started_at = Some(std::time::SystemTime::now());
+                }
                 terminal.ai_session_id = session_id;
                 ui.workbench.insert_tab_focused(Tab::Terminal(terminal));
                 *ui.focus = Focus::Main;
@@ -580,7 +584,61 @@ impl AiController {
                 .unwrap_or(0);
         }
         self.sync_selection();
+        self.adopt_new_sessions(ui);
         self.update_picker(ui);
+    }
+
+    /// Gives an agent tab that started without a session ID the ID of the session its CLI
+    /// saved since. Codex saves a session only once it has a message, so its ID is not known
+    /// when the tab opens. A tab takes an ID only when nothing else could have made it: one
+    /// waiting tab for the folder, and one unclaimed session there created after the tab.
+    fn adopt_new_sessions(&self, ui: &mut Ui<'_>) {
+        let claimed = ui
+            .workbench
+            .tabs()
+            .filter_map(|tab| match tab {
+                Tab::Terminal(terminal) => terminal.ai_session_id.clone(),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        let waiting = ui
+            .workbench
+            .tabs()
+            .filter_map(|tab| match tab {
+                Tab::Terminal(terminal)
+                    if terminal.ai_provider.as_deref() == Some(CliProvider::Codex.id())
+                        && terminal.ai_session_id.is_none()
+                        && terminal.exited.is_none() =>
+                {
+                    Some((
+                        terminal.serial,
+                        canonical_session_path(&terminal.cwd),
+                        terminal.ai_started_at?,
+                    ))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let adoptions = adoptable_sessions(&waiting, &self.agent_candidates, &claimed);
+        if adoptions.is_empty() {
+            return;
+        }
+        for tab in ui.workbench.tabs_mut() {
+            if let Tab::Terminal(terminal) = tab
+                && let Some((_, id)) = adoptions
+                    .iter()
+                    .find(|(serial, _)| *serial == terminal.serial)
+            {
+                terminal.title = format!(
+                    "{} {}",
+                    CliProvider::Codex.display_name(),
+                    crate::display::short_id(id)
+                );
+                terminal.ai_session_id = Some(id.clone());
+                terminal.ai_started_at = None;
+            }
+        }
+        ui.mark_session_dirty();
     }
 
     pub fn update_picker(&mut self, ui: &mut Ui<'_>) {
@@ -897,6 +955,55 @@ fn sort_agent_sessions(sessions: &mut [CliSession]) {
             .cmp(&provider_order(&right.provider_id))
             .then_with(|| ai_cli::session_updated_at(right).cmp(&ai_cli::session_updated_at(left)))
     });
+}
+
+/// Whether a running Codex tab is still waiting to learn its session ID.
+fn waiting_for_session_id(ui: &Ui<'_>) -> bool {
+    ui.workbench.tabs().any(|tab| {
+        matches!(tab, Tab::Terminal(terminal)
+            if terminal.ai_started_at.is_some()
+                && terminal.ai_session_id.is_none()
+                && terminal.exited.is_none())
+    })
+}
+
+/// The Codex sessions each waiting tab can take: `(serial, session ID)` for every folder with
+/// one waiting tab and one unclaimed Codex session created after that tab opened. Anything
+/// less certain is left alone, so a tab never resumes another session.
+pub(crate) fn adoptable_sessions(
+    waiting: &[(u64, PathBuf, std::time::SystemTime)],
+    sessions: &[CliSession],
+    claimed: &HashSet<String>,
+) -> Vec<(u64, String)> {
+    // Allows for a clock that steps back a little between the tab opening and Codex saving.
+    const SKEW_MILLIS: u64 = 2_000;
+    let mut adoptions = Vec::new();
+    for (serial, cwd, started) in waiting {
+        if waiting.iter().filter(|(_, other, _)| other == cwd).count() != 1 {
+            continue;
+        }
+        let Some(started) = started
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
+        else {
+            continue;
+        };
+        let mut candidates = sessions.iter().filter(|session| {
+            session.provider_id == CliProvider::Codex.id()
+                && !claimed.contains(&session.session_id)
+                && session
+                    .cwd
+                    .as_deref()
+                    .is_some_and(|dir| canonical_session_path(Path::new(dir)) == *cwd)
+                && ai_cli::uuid_v7_millis(&session.session_id)
+                    .is_some_and(|created| created + SKEW_MILLIS >= started)
+        });
+        if let (Some(session), None) = (candidates.next(), candidates.next()) {
+            adoptions.push((*serial, session.session_id.clone()));
+        }
+    }
+    adoptions
 }
 
 pub(crate) fn canonical_session_path(path: &Path) -> PathBuf {

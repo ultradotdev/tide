@@ -39,8 +39,8 @@ use crate::editor::{CaseTransform, CommentMode, DocumentRegistry, EditorState, E
 use crate::file_tree::FileTreeState;
 use crate::jobs::{Jobs, Tracked};
 use crate::modal::{
-    self, ConfirmAction, Modal, ModalItem, ModalKind, ModalOutcome, PromptAction, Submitted,
-    command_items, file_items,
+    self, CloseScope, ConfirmAction, Modal, ModalItem, ModalKind, ModalOutcome, PromptAction,
+    Submitted, command_items, file_items,
 };
 use crate::palette::Palette;
 use crate::session_store::SessionStore;

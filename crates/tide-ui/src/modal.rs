@@ -57,6 +57,17 @@ pub enum PromptAction {
     },
 }
 
+/// Which tabs a [`ConfirmAction::CloseRunning`] closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseScope {
+    Pane(usize),
+    /// Every tab in the pane but the one [`crate::app`] keeps.
+    OtherTabs(usize),
+    /// Every dock terminal but the active one.
+    OtherDockTabs,
+    AllTabs,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmAction {
     CloseDirty,
@@ -97,6 +108,10 @@ pub enum ConfirmAction {
     ExportResults(std::path::PathBuf),
     /// The terminal's unique serial.
     KillTerminal(u64),
+    /// Close the tab of a terminal, found by its serial, that is still running a program.
+    CloseTerminal(u64),
+    /// Close tabs, none of them unsaved, while some are still running programs.
+    CloseRunning(CloseScope),
     CloseAllTerminals,
     /// The Replace in Files preview's generation.
     ReplaceInFiles(u64),
@@ -803,7 +818,11 @@ impl ModalBase {
                         _ => "Discard [Y]",
                     }
                 }
-                ModalKind::Confirm(ConfirmAction::CloseAllTerminals) => "Close [Y]",
+                ModalKind::Confirm(
+                    ConfirmAction::CloseAllTerminals
+                    | ConfirmAction::CloseTerminal(_)
+                    | ConfirmAction::CloseRunning(_),
+                ) => "Close [Y]",
                 ModalKind::Confirm(ConfirmAction::ReplaceInFiles(_)) => "Replace [Y]",
                 ModalKind::Confirm(_) => "Discard [Y]",
                 ModalKind::SaveAs => "Save",

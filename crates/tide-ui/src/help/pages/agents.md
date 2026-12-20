@@ -41,7 +41,7 @@ Each agent decides which actions it supports: Codex and OpenCode can rename sess
 
 The sidebar shows sessions started in this workspace folder or any folder inside it. After moving or renaming a project folder, run **{{label:agents.associateWorkspace}}** (or press `w`) and pick the old path; Tide records it in `ai.cli.workspaceAliases` so those sessions show here again.
 
-Open agent tabs are restored with the rest of the session when the agent is still installed. A tab whose agent has since been removed is skipped with a message in the status bar.
+Open agent tabs are restored with the rest of the session when the agent is still installed. An agent saves a session only once it has a message. A new Codex tab takes its session ID when the Agents sidebar next lists that session, and until then it is not restored. A Claude Code or Gemini CLI tab that never had a message starts again under the same ID. A tab whose agent has since been removed is skipped with a message in the status bar.
 
 ## Troubleshooting
 

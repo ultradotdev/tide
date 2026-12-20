@@ -713,7 +713,9 @@ impl App {
                 ));
                 continue;
             };
-            let args = provider.launch_args(&cwd, ai_cli_pane.session_id.as_deref());
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            let args =
+                provider.restore_args(&cwd, ai_cli_pane.session_id.as_deref(), home.as_deref());
             let mut spec = SpawnSpec::new(status.display().to_string(), args);
             spec.scrollback = scrollback;
             if let Ok(mut tab) = TerminalTab::spawn_configured(
