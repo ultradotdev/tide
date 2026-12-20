@@ -457,6 +457,9 @@ impl App {
             Submitted::Confirm(ConfirmAction::CloseOtherTabs(pane)) => {
                 self.force_close_others(pane)
             }
+            Submitted::Confirm(ConfirmAction::SwitchSessionRunning(name)) => {
+                self.switch_named_session(&name)
+            }
             Submitted::Confirm(ConfirmAction::SwitchSession(name)) => {
                 self.switch_named_session(&name)
             }

@@ -496,3 +496,73 @@ fn closing_a_pane_or_all_tabs_with_a_running_agent_asks_first() {
     press(&mut app, 'y');
     assert_eq!(app.workbench.tabs().count(), 0);
 }
+
+#[test]
+fn clicking_the_close_button_of_a_running_agent_or_dock_terminal_asks_first() {
+    let (_home, mut app) = test_app();
+    let mut agent = spawn(&app, "/bin/sh", &["-c", "exec sleep 30"]);
+    agent.ai_provider = Some("codex".into());
+    agent.title = "Codex".into();
+    app.workbench.insert_tab_focused(Tab::Terminal(agent));
+    let pane = app.workbench.focused();
+    let index = app.workbench.focused_pane().active;
+    let mut busy = shell(&app);
+    busy.send_text("sleep 30\n");
+    wait_until(&mut busy, TerminalTab::is_busy);
+    app.dock.tabs.push(busy);
+    app.dock.visible = true;
+    let mut screen = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 40)).unwrap();
+
+    screen.draw(|frame| app.draw(frame)).unwrap();
+    click_hit(&mut app, |target| {
+        *target == HitTarget::TabClose(pane, index)
+    });
+    assert!(matches!(
+        app.overlay
+            .as_ref()
+            .expect("the agent's × asks first")
+            .kind(),
+        ModalKind::Confirm(ConfirmAction::CloseTerminal(_))
+    ));
+    app.handle_modal_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(
+        app.workbench
+            .tabs()
+            .any(|tab| matches!(tab, Tab::Terminal(t) if t.ai_provider.is_some()))
+    );
+
+    screen.draw(|frame| app.draw(frame)).unwrap();
+    click_hit(&mut app, |target| {
+        *target == HitTarget::TabClose(DOCK_PANE, 0)
+    });
+    assert!(matches!(
+        app.overlay
+            .as_ref()
+            .expect("the dock terminal's × asks first")
+            .kind(),
+        ModalKind::Confirm(ConfirmAction::CloseTerminal(_))
+    ));
+    press(&mut app, 'y');
+    assert!(app.dock.tabs.is_empty());
+}
+
+#[test]
+fn switching_sessions_while_an_agent_runs_asks_first() {
+    let (_home, mut app) = test_app();
+    let mut agent = spawn(&app, "/bin/sh", &["-c", "exec sleep 30"]);
+    agent.ai_provider = Some("claude".into());
+    agent.title = "Claude".into();
+    app.workbench.insert_tab_focused(Tab::Terminal(agent));
+    app.open_named_session("other");
+    let overlay = app.overlay.as_ref().expect("switching asks first");
+    assert_eq!(
+        overlay.kind(),
+        &ModalKind::Confirm(ConfirmAction::SwitchSessionRunning("other".into()))
+    );
+    app.handle_modal_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(
+        app.workbench
+            .tabs()
+            .any(|tab| matches!(tab, Tab::Terminal(t) if t.ai_provider.is_some()))
+    );
+}

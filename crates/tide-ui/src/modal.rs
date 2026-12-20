@@ -82,6 +82,8 @@ pub enum ConfirmAction {
     SaveAs(std::path::PathBuf),
     RenamePath(std::path::PathBuf, std::path::PathBuf),
     SwitchSession(String),
+    /// Switch to the named session although terminals are still running programs.
+    SwitchSessionRunning(String),
     QuitDirty,
     /// Quit, or restart, while terminals are still running programs.
     QuitBusy {
@@ -823,6 +825,7 @@ impl ModalBase {
                     | ConfirmAction::CloseTerminal(_)
                     | ConfirmAction::CloseRunning(_),
                 ) => "Close [Y]",
+                ModalKind::Confirm(ConfirmAction::SwitchSessionRunning(_)) => "Switch [Y]",
                 ModalKind::Confirm(ConfirmAction::ReplaceInFiles(_)) => "Replace [Y]",
                 ModalKind::Confirm(_) => "Discard [Y]",
                 ModalKind::SaveAs => "Save",

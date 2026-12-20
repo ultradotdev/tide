@@ -142,11 +142,23 @@ impl App {
     }
 
     pub(super) fn open_named_session(&mut self, name: &str) {
+        let running = self.busy_terminal_titles();
         if self.has_dirty_tabs() {
             self.overlay = Some(modal::confirm(
                 ConfirmAction::SwitchSession(name.into()),
                 "Switch Session",
-                "Save a recovery snapshot of the current session and switch?",
+                &format!(
+                    "Save a recovery snapshot of the current session and switch?{}",
+                    super::panes::also_running(&running)
+                ),
+            ));
+            return;
+        }
+        if !running.is_empty() {
+            self.overlay = Some(modal::confirm(
+                ConfirmAction::SwitchSessionRunning(name.into()),
+                "Switch Session",
+                &format!("Switch to {name}?{}", super::panes::also_running(&running)),
             ));
             return;
         }

@@ -765,11 +765,14 @@ fn running_titles<'a>(tabs: impl Iterator<Item = &'a Tab>) -> Vec<String> {
     .collect()
 }
 
-/// A sentence naming the running programs that closing stops, or nothing.
-fn also_running(titles: &[String]) -> String {
+/// A sentence naming the running programs that closing or switching stops, or nothing.
+pub(super) fn also_running(titles: &[String]) -> String {
     if titles.is_empty() {
         String::new()
     } else {
-        format!(" Still running: {}. Closing stops them.", titles.join(", "))
+        format!(
+            " Still running: {}. Their programs are stopped.",
+            titles.join(", ")
+        )
     }
 }
