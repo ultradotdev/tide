@@ -225,6 +225,24 @@ pub fn nearest_indexed(r: u8, g: u8, b: u8) -> u8 {
         cube_index
     }
 }
+/// `text` cut from the left to fit `width` columns, so a path keeps its file name.
+pub(crate) fn truncate_start(text: &str, width: usize) -> String {
+    if tide_core::display_width(text) <= width {
+        return text.to_owned();
+    }
+    let mut kept = String::new();
+    let mut used = 1;
+    for character in text.chars().rev() {
+        let character_width = tide_core::display_width(character.encode_utf8(&mut [0; 4]));
+        if used + character_width > width {
+            break;
+        }
+        used += character_width;
+        kept.insert(0, character);
+    }
+    format!("…{kept}")
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

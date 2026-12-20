@@ -293,43 +293,32 @@ pub fn cli_saved_session(provider: CliProvider, home: &Path, id: &str) -> Option
     if !safe_session_id(id) {
         return None;
     }
-    let (root, matches): (PathBuf, Box<dyn Fn(&Path) -> bool>) = match provider {
-        CliProvider::ClaudeCode => {
-            let name = format!("{id}.jsonl");
-            (
-                home.join(".claude").join("projects"),
-                Box::new(move |dir: &Path| dir.join(&name).is_file()),
-            )
-        }
-        CliProvider::Gemini => {
-            let short = id.chars().take(8).collect::<String>();
-            (
-                home.join(".gemini").join("tmp"),
-                Box::new(move |dir: &Path| {
-                    std::fs::read_dir(dir.join("chats")).is_ok_and(|entries| {
-                        entries.flatten().any(|entry| {
-                            let name = entry.file_name();
-                            let name = name.to_string_lossy();
-                            name.starts_with("session-")
-                                && (name.ends_with(&format!("-{short}.json"))
-                                    || name.ends_with(&format!("-{short}.jsonl")))
-                        })
-                    })
-                }),
-            )
-        }
+    let root = match provider {
+        CliProvider::ClaudeCode => home.join(".claude").join("projects"),
+        CliProvider::Gemini => home.join(".gemini").join("tmp"),
         _ => return None,
     };
-    let entries = std::fs::read_dir(&root).ok()?;
-    let mut found = false;
-    for entry in entries {
+    let claude = format!("{id}.jsonl");
+    let short = id.chars().take(8).collect::<String>();
+    let gemini = [format!("-{short}.json"), format!("-{short}.jsonl")];
+    let saved_in = |dir: &Path| match provider {
+        CliProvider::ClaudeCode => dir.join(&claude).is_file(),
+        _ => std::fs::read_dir(dir.join("chats")).is_ok_and(|entries| {
+            entries.flatten().any(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                name.starts_with("session-")
+                    && gemini.iter().any(|end| name.ends_with(end.as_str()))
+            })
+        }),
+    };
+    for entry in std::fs::read_dir(&root).ok()? {
         let entry = entry.ok()?;
-        if entry.file_type().ok()?.is_dir() && matches(&entry.path()) {
-            found = true;
-            break;
+        if entry.file_type().ok()?.is_dir() && saved_in(&entry.path()) {
+            return Some(true);
         }
     }
-    Some(found)
+    Some(false)
 }
 
 /// The creation time, in milliseconds since the Unix epoch, of a version 7 UUID such as a

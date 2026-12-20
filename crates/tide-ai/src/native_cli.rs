@@ -24,6 +24,10 @@ const CODEX_BUDGET: Duration = Duration::from_secs(15);
 const WATCHDOG_GRACE: Duration = Duration::from_secs(3);
 /// The lifetime of a temporary `opencode serve`.
 const OPENCODE_LIFETIME: Duration = Duration::from_secs(8);
+/// How long OpenCode has to create a session. The first after installing OpenCode sets up its
+/// data and downloads what it needs, which took 34 seconds with OpenCode 1.19.
+const OPENCODE_CREATE_LIFETIME: Duration = Duration::from_secs(90);
+const OPENCODE_CREATE_TIMEOUT: Duration = Duration::from_secs(75);
 
 #[derive(Clone, Default)]
 pub struct Cancellation(std::sync::Arc<std::sync::atomic::AtomicBool>);
@@ -306,6 +310,8 @@ pub struct OpenCodeClient {
     origin: String,
     password: String,
     client: reqwest::Client,
+    /// How long a request other than the health check may take.
+    timeout: Duration,
 }
 
 enum StartFailure {
@@ -323,8 +329,24 @@ impl From<String> for StartFailure {
 
 impl OpenCodeClient {
     pub async fn start(executable: &Path, workspace: &Path) -> Result<Self, String> {
+        Self::start_for(
+            executable,
+            workspace,
+            OPENCODE_LIFETIME,
+            Duration::from_secs(2),
+        )
+        .await
+    }
+
+    /// Starts a server that lives at most `lifetime` and gives each request `timeout`.
+    async fn start_for(
+        executable: &Path,
+        workspace: &Path,
+        lifetime: Duration,
+        timeout: Duration,
+    ) -> Result<Self, String> {
         for _ in 0..3 {
-            match Self::start_once(executable, workspace).await {
+            match Self::start_once(executable, workspace, lifetime, timeout).await {
                 Ok(server) => return Ok(server),
                 Err(StartFailure::Exited) => {}
                 Err(StartFailure::Fatal(error)) => return Err(error),
@@ -333,14 +355,19 @@ impl OpenCodeClient {
         Err("OpenCode server exited before becoming ready".into())
     }
 
-    async fn start_once(executable: &Path, workspace: &Path) -> Result<Self, StartFailure> {
+    async fn start_once(
+        executable: &Path,
+        workspace: &Path,
+        lifetime: Duration,
+        timeout: Duration,
+    ) -> Result<Self, StartFailure> {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         drop(listener);
         let password = crate::cli::new_uuid();
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(2))
+            .timeout(timeout)
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| e.to_string())?;
@@ -369,13 +396,14 @@ impl OpenCodeClient {
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null()),
-            OPENCODE_LIFETIME,
+            lifetime,
         )?;
         let mut server = Self {
             child,
             origin: format!("http://127.0.0.1:{port}"),
             password,
             client,
+            timeout,
         };
         let deadline = Instant::now() + Duration::from_secs(3);
         for _ in 0..40 {
@@ -417,7 +445,7 @@ impl OpenCodeClient {
             .timeout(if path == "/global/health" {
                 Duration::from_millis(200)
             } else {
-                Duration::from_secs(2)
+                self.timeout
             });
         if let Some(body) = body {
             request = request.json(&body);
@@ -495,7 +523,13 @@ pub fn create_session(
         .build()
         .map_err(|e| e.to_string())?
         .block_on(async {
-            let server = OpenCodeClient::start(executable, workspace).await?;
+            let server = OpenCodeClient::start_for(
+                executable,
+                workspace,
+                OPENCODE_CREATE_LIFETIME,
+                OPENCODE_CREATE_TIMEOUT,
+            )
+            .await?;
             let session = server
                 .request(reqwest::Method::POST, "/session", Some(json!({})))
                 .await?;

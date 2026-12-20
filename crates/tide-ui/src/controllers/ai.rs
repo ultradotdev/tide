@@ -279,10 +279,9 @@ impl AiController {
         if session_id.is_none() && provider == CliProvider::OpenCode {
             let sender = self.events.clone();
             let workspace = ui.workspace.to_path_buf();
-            ui.status(format!(
-                "Agents: creating native {} session...",
-                provider.display_name()
-            ));
+            ui.status(
+                "Agents: creating an OpenCode session... The first after installing OpenCode can take a minute.",
+            );
             let cancellation = self.native_cancel.clone();
             let task = self.jobs.spawn_blocking(move || {
                 let _scope = tide_ai::native_cli::CancellationScope::enter(cancellation);

@@ -539,7 +539,7 @@ fn outside_click_dismisses_palette_and_find_but_preserves_dirty_close_decision()
     session.write(&[0x06]).unwrap();
     wait_screen(&session, &mut screen, |s| s.text().contains("Find:"));
     session.write(b"OUTSIDE").unwrap();
-    wait_screen(&session, &mut screen, |s| s.text().contains("1 matches"));
+    wait_screen(&session, &mut screen, |s| s.text().contains("· 1 match "));
     click(&mut session, (0, 39));
     wait_screen(&session, &mut screen, |s| {
         !s.text().contains("Find:") && !s.text().contains("Command Palette")

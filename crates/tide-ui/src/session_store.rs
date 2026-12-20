@@ -119,7 +119,7 @@ impl SessionStore {
                 (Path::new(&summary.workspace_root) == self.workspace).then(|| SavedSession {
                     title: summary.session_name.unwrap_or_else(|| name.clone()),
                     name,
-                    saved_millis: summary.timestamp.parse().ok(),
+                    saved_millis: timestamp_millis(&summary.timestamp),
                     documents: summary.documents.len(),
                 })
             })
@@ -388,6 +388,30 @@ fn sanitize_name(name: &str) -> String {
     value.trim_matches('-').to_owned()
 }
 
+/// The time a session was saved, in milliseconds since the Unix epoch, from its timestamp:
+/// seconds and milliseconds as [`timestamp`] writes them, such as `1797740681.135Z`, or a
+/// bare count of milliseconds.
+fn timestamp_millis(timestamp: &str) -> Option<u128> {
+    match timestamp.strip_suffix('Z') {
+        Some(seconds) => {
+            let (whole, fraction) = seconds.split_once('.').unwrap_or((seconds, "0"));
+            if fraction.is_empty()
+                || fraction.len() > 3
+                || !fraction.bytes().all(|b| b.is_ascii_digit())
+            {
+                return None;
+            }
+            let millis = format!("{fraction:0<3}").parse::<u128>().ok()?;
+            whole
+                .parse::<u128>()
+                .ok()?
+                .checked_mul(1000)?
+                .checked_add(millis)
+        }
+        None => timestamp.parse().ok(),
+    }
+}
+
 fn timestamp() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -584,6 +608,24 @@ mod tests {
         assert_eq!(names, ["review-work", "older"]);
         assert_eq!(listed[0].title, "Review Work");
         assert_eq!(listed[0].saved_millis, Some(2000));
+        // Saving writes seconds and milliseconds, which the list reads back.
+        session.timestamp = timestamp();
+        session.session_name = Some("Newest".into());
+        store.save(&session, Some("Newest")).unwrap();
+        let listed = store.workspace_sessions();
+        assert_eq!(listed[0].name, "newest");
+        let saved = listed[0].saved_millis.expect("the saved time is read back");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis();
+        assert!(now.abs_diff(saved) < 60_000, "{saved} is not about {now}");
+        assert_eq!(timestamp_millis("1797740681.135Z"), Some(1_797_740_681_135));
+        assert_eq!(timestamp_millis("1797740681.5Z"), Some(1_797_740_681_500));
+        assert_eq!(timestamp_millis("1797740681Z"), Some(1_797_740_681_000));
+        assert_eq!(timestamp_millis("1797740681.Z"), None);
+        assert_eq!(timestamp_millis("2026-12-19"), None);
+        store.delete_named("newest").unwrap();
         assert!(SessionStore::same_name("Review Work", "review-work"));
 
         // The last save named "Review Work", so deleting it drops that record too.

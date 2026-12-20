@@ -1299,9 +1299,19 @@ impl ModalBase {
                     }
                     label.push_str(&item.label);
                     let label = format!(" {label}");
-                    let detail = item.detail.clone();
                     let hint = truncate_to_width(&item.hint, hint_width);
                     let hint_column = if hint_width > 0 { hint_width + 3 } else { 0 };
+                    // A detail that does not fit keeps its end, such as a path's file name,
+                    // two columns clear of the label.
+                    let room = (list_area.width as usize)
+                        .saturating_sub(display_width(&label) + hint_column + 2);
+                    let detail = if display_width(&item.detail) <= room {
+                        item.detail.clone()
+                    } else if room > 1 {
+                        crate::display::truncate_start(&item.detail, room)
+                    } else {
+                        String::new()
+                    };
                     let used = display_width(&label) + display_width(&detail) + hint_column;
                     let width = list_area.width as usize;
                     let padding = width.saturating_sub(used);
@@ -3303,6 +3313,39 @@ mod tests {
         assert_eq!(modal.handle_key(key).key(), KeyOutcome::Submit);
         let key = modal.click_key(area, last.x + 1, last.y).unwrap();
         assert_eq!(modal.handle_key(key).key(), KeyOutcome::Close);
+    }
+
+    #[test]
+    fn a_detail_too_long_for_its_row_keeps_its_end_clear_of_the_label() {
+        let path = "/opt/tools/nvm/versions/node/v24.15.0/lib/node/bin/gemini";
+        let modal = ai_cli_picker(vec![
+            ModalItem::new("Codex", "/usr/local/bin/codex", "codex"),
+            ModalItem::new("Gemini CLI", path, "gemini"),
+        ]);
+        let backend = ratatui::backend::TestBackend::new(80, 24);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| modal.render(frame, frame.area(), crate::palette::Palette::ultra_dusk()))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let rows = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>();
+        let gemini = rows
+            .iter()
+            .find(|row| row.contains("Gemini CLI"))
+            .expect("the Gemini row is drawn");
+        assert!(gemini.contains("Gemini CLI  "), "{gemini}");
+        assert!(
+            gemini.contains("…") && gemini.contains("/bin/gemini"),
+            "{gemini}"
+        );
+        let codex = rows.iter().find(|row| row.contains("Codex")).unwrap();
+        assert!(codex.contains("/usr/local/bin/codex"), "{codex}");
     }
 
     #[test]

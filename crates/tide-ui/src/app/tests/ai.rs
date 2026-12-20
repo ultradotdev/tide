@@ -439,10 +439,12 @@ fn an_ineligible_account_is_not_shown_as_signed_out() {
 
 /// A version 7 UUID created `offset_ms` after `base`, as Codex makes its thread IDs.
 fn codex_id(base: std::time::SystemTime, offset_ms: i64) -> String {
-    let millis = base
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64
+    let millis = i64::try_from(
+        base.duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap()
         + offset_ms;
     let hex = format!("{millis:012x}");
     format!(

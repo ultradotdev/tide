@@ -176,7 +176,10 @@ impl App {
             ModalKind::MoveTab => self.pending_move = None,
             ModalKind::Confirm(ConfirmAction::CloseTab { .. }) => self.pending_close = None,
             ModalKind::Confirm(ConfirmAction::ReplaceInFiles(_)) => self.pending_replace = None,
-            ModalKind::Confirm(ConfirmAction::CloseOtherTabs(_)) => self.pending_keep = None,
+            ModalKind::Confirm(
+                ConfirmAction::CloseOtherTabs(_)
+                | ConfirmAction::CloseRunning(CloseScope::OtherTabs(_)),
+            ) => self.pending_keep = None,
             ModalKind::SettingChoice { key, filter } => self.open_settings_at(Some(key), filter),
             _ => {}
         }
