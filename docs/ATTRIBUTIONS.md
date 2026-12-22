@@ -305,7 +305,7 @@ Generated with `cargo xtask generate-rust-notices` from Cargo.lock and the compi
 | `phf_macros` 0.11.3 | MIT | [ec5d7c323662](#notice-ec5d7c32366268f1c8c110c2db8dc745dadc8f35a99a44c6ec3c7ed31b61413a) |
 | `phf_shared` 0.11.3 | MIT | [ec5d7c323662](#notice-ec5d7c32366268f1c8c110c2db8dc745dadc8f35a99a44c6ec3c7ed31b61413a) |
 | `phf_shared` 0.13.1 | MIT | [ec5d7c323662](#notice-ec5d7c32366268f1c8c110c2db8dc745dadc8f35a99a44c6ec3c7ed31b61413a) |
-| `pin-project-lite` 0.2.17 | Apache-2.0 OR MIT | [0cec06e0e55f](#notice-0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9), [30fefc3a7d6a](#notice-30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652) |
+| `pin-project-lite` 0.2.19 | Apache-2.0 OR MIT | [0cec06e0e55f](#notice-0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9), [30fefc3a7d6a](#notice-30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652) |
 | `pkg-config` 0.3.34 | MIT OR Apache-2.0 | [769f80b5bcb4](#notice-769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb), [84e1bbfebd74](#notice-84e1bbfebd74e4196cfa0ea5cf58e677aa24b47c6661adbb19fb07920d089d1d) |
 | `plist` 1.10.3 | MIT | [5b0ae40d1a35](#notice-5b0ae40d1a35f7ae6591a28e44771240e6a88cb03a66c9189a45b9681639b466) |
 | `polling` 3.11.0 | Apache-2.0 OR MIT | [30fefc3a7d6a](#notice-30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652), [769f80b5bcb4](#notice-769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb) |
@@ -362,9 +362,9 @@ Generated with `cargo xtask generate-rust-notices` from Cargo.lock and the compi
 | `security-framework` 3.7.0 | MIT OR Apache-2.0 | [37412fff76e3](#notice-37412fff76e3ad06d95d677566b2b771ad595aada257e204eaf040ca938bcb62), [769f80b5bcb4](#notice-769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb) |
 | `security-framework-sys` 2.17.0 | MIT OR Apache-2.0 | [37412fff76e3](#notice-37412fff76e3ad06d95d677566b2b771ad595aada257e204eaf040ca938bcb62), [769f80b5bcb4](#notice-769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb) |
 | `semver` 1.0.28 | MIT OR Apache-2.0 | [30fefc3a7d6a](#notice-30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652), [95bd3988beee](#notice-95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc) |
-| `serde` 1.0.229 | MIT OR Apache-2.0 | [30fefc3a7d6a](#notice-30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652), [95bd3988beee](#notice-95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc) |
-| `serde_core` 1.0.229 | MIT OR Apache-2.0 | [30fefc3a7d6a](#notice-30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652), [95bd3988beee](#notice-95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc) |
-| `serde_derive` 1.0.229 | MIT OR Apache-2.0 | [30fefc3a7d6a](#notice-30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652), [95bd3988beee](#notice-95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc) |
+| `serde` 1.0.230 | MIT OR Apache-2.0 | [30fefc3a7d6a](#notice-30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652), [95bd3988beee](#notice-95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc) |
+| `serde_core` 1.0.230 | MIT OR Apache-2.0 | [30fefc3a7d6a](#notice-30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652), [95bd3988beee](#notice-95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc) |
+| `serde_derive` 1.0.230 | MIT OR Apache-2.0 | [30fefc3a7d6a](#notice-30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652), [95bd3988beee](#notice-95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc) |
 | `serde_json` 1.0.157 | MIT OR Apache-2.0 | [30fefc3a7d6a](#notice-30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652), [95bd3988beee](#notice-95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc) |
 | `serde_urlencoded` 0.7.1 | MIT/Apache-2.0 | [95bd3988beee](#notice-95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc), [b5dae9532426](#notice-b5dae953242620882b4803d63538e87d69fd3ea38efed9754bfa9253bd03da41) |
 | `serial2` 0.2.39 | BSD-2-Clause OR Apache-2.0 | [8b151c0d91e8](#notice-8b151c0d91e8ce8c35ce50a56db71dab77d2f70a68b9bd543a4f54266643d1e8), [948aecf4f952](#notice-948aecf4f952988577fb918f2f04aeaf24efc782f2f30b72f885a82657906d23) |
