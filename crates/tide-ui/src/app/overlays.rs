@@ -176,7 +176,10 @@ impl App {
             ModalKind::MoveTab => self.pending_move = None,
             ModalKind::Confirm(ConfirmAction::CloseTab { .. }) => self.pending_close = None,
             ModalKind::Confirm(ConfirmAction::ReplaceInFiles(_)) => self.pending_replace = None,
-            ModalKind::Confirm(ConfirmAction::CloseOtherTabs(_)) => self.pending_keep = None,
+            ModalKind::Confirm(
+                ConfirmAction::CloseOtherTabs(_)
+                | ConfirmAction::CloseRunning(CloseScope::OtherTabs(_)),
+            ) => self.pending_keep = None,
             ModalKind::SettingChoice { key, filter } => self.open_settings_at(Some(key), filter),
             _ => {}
         }
@@ -454,6 +457,9 @@ impl App {
             Submitted::Confirm(ConfirmAction::CloseOtherTabs(pane)) => {
                 self.force_close_others(pane)
             }
+            Submitted::Confirm(ConfirmAction::SwitchSessionRunning(name)) => {
+                self.switch_named_session(&name)
+            }
             Submitted::Confirm(ConfirmAction::SwitchSession(name)) => {
                 self.switch_named_session(&name)
             }
@@ -461,6 +467,15 @@ impl App {
             Submitted::Confirm(ConfirmAction::QuitBusy { .. }) => self.finish_quit(),
             Submitted::Confirm(ConfirmAction::KillTerminal(serial)) => self.kill_terminal(serial),
             Submitted::Confirm(ConfirmAction::CloseAllTerminals) => self.close_all_terminals(),
+            Submitted::Confirm(ConfirmAction::CloseTerminal(serial)) => {
+                self.close_terminal_tab(serial)
+            }
+            Submitted::Confirm(ConfirmAction::CloseRunning(scope)) => match scope {
+                CloseScope::Pane(pane) => self.force_close_pane(pane),
+                CloseScope::OtherTabs(pane) => self.force_close_others(pane),
+                CloseScope::OtherDockTabs => self.force_close_other_dock_tabs(),
+                CloseScope::AllTabs => self.force_close_all(),
+            },
         }
     }
 

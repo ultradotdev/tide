@@ -7,15 +7,25 @@ impl App {
             self.set_status("The last main pane stays open; close its tabs individually");
             return;
         }
-        if self
+        let tabs = self
             .workbench
             .pane(pane)
-            .is_some_and(|pane| pane.tabs.iter().any(Tab::is_dirty))
-        {
+            .map_or(&[][..], |pane| &pane.tabs[..]);
+        let running = running_titles(tabs.iter());
+        if tabs.iter().any(Tab::is_dirty) {
             self.overlay = Some(modal::confirm(
                 ConfirmAction::ClosePane(pane),
                 "Close Pane",
-                "Save changes before closing this pane?",
+                &format!(
+                    "Save changes before closing this pane?{}",
+                    also_running(&running)
+                ),
+            ));
+        } else if !running.is_empty() {
+            self.overlay = Some(modal::confirm(
+                ConfirmAction::CloseRunning(CloseScope::Pane(pane)),
+                "Close Pane",
+                &format!("Close this pane?{}", also_running(&running)),
             ));
         } else {
             self.force_close_pane(pane);
@@ -329,6 +339,13 @@ impl App {
 
     pub(super) fn close_tab(&mut self, pane: PaneId, index: usize) {
         if pane == DOCK_PANE {
+            if let Some(terminal) = self.dock.tabs.get(index)
+                && terminal.is_busy()
+            {
+                let (serial, title) = (terminal.serial, terminal.title.clone());
+                self.confirm_close_terminal(serial, &title, false);
+                return;
+            }
             self.dock.close(index);
             self.mark_session_dirty();
             return;
@@ -340,6 +357,14 @@ impl App {
         else {
             return;
         };
+        if let Tab::Terminal(terminal) = tab
+            && terminal.is_busy()
+        {
+            let (serial, title) = (terminal.serial, terminal.title.clone());
+            let agent = terminal.ai_provider.is_some();
+            self.confirm_close_terminal(serial, &title, agent);
+            return;
+        }
         if tab.is_dirty() {
             self.pending_close = Some((pane, TabIdentity::of(tab)));
             self.overlay = Some(modal::confirm(
@@ -349,6 +374,42 @@ impl App {
             ));
         } else {
             self.force_close_tab(pane, index);
+        }
+    }
+
+    /// Asks before closing a terminal tab that is still running a program, which closing stops.
+    fn confirm_close_terminal(&mut self, serial: u64, title: &str, agent: bool) {
+        let message = if agent {
+            format!("{title} is still running. Close it and stop the agent?")
+        } else {
+            format!("{title} is still running a program. Close it and stop the program?")
+        };
+        self.overlay = Some(modal::confirm(
+            ConfirmAction::CloseTerminal(serial),
+            "Close Terminal",
+            &message,
+        ));
+    }
+
+    /// Closes the tab of the terminal with this serial, in the dock or a main pane.
+    pub(super) fn close_terminal_tab(&mut self, serial: u64) {
+        if let Some(index) = self.dock.tabs.iter().position(|t| t.serial == serial) {
+            self.dock.close(index);
+            self.mark_session_dirty();
+            return;
+        }
+        let found = self.workbench.pane_ids().into_iter().find_map(|pane| {
+            self.workbench.pane(pane).and_then(|target| {
+                target
+                    .tabs
+                    .iter()
+                    .position(|tab| matches!(tab, Tab::Terminal(t) if t.serial == serial))
+                    .map(|index| (pane, index))
+            })
+        });
+        match found {
+            Some((pane, index)) => self.force_close_tab(pane, index),
+            None => self.set_status("That tab has closed"),
         }
     }
 
@@ -460,11 +521,23 @@ impl App {
     }
 
     pub(super) fn close_all(&mut self) {
+        let running = running_titles(self.workbench.tabs());
         if self.has_dirty_tabs() {
             self.overlay = Some(modal::confirm(
                 ConfirmAction::CloseAllDirty,
                 "Unsaved Changes",
-                "Save changes before closing all tabs?",
+                &format!(
+                    "Save changes before closing all tabs?{}",
+                    also_running(&running)
+                ),
+            ));
+            return;
+        }
+        if !running.is_empty() {
+            self.overlay = Some(modal::confirm(
+                ConfirmAction::CloseRunning(CloseScope::AllTabs),
+                "Close All Tabs",
+                &format!("Close all tabs?{}", also_running(&running)),
             ));
             return;
         }
@@ -480,12 +553,23 @@ impl App {
                 return;
             }
             let active = self.dock.active;
-            for index in (0..self.dock.tabs.len()).rev() {
-                if index != active {
-                    self.dock.close(index);
-                }
+            let running = self
+                .dock
+                .tabs
+                .iter()
+                .enumerate()
+                .filter(|(index, terminal)| *index != active && terminal.is_busy())
+                .map(|(_, terminal)| terminal.title.clone())
+                .collect::<Vec<_>>();
+            if running.is_empty() {
+                self.force_close_other_dock_tabs();
+            } else {
+                self.overlay = Some(modal::confirm(
+                    ConfirmAction::CloseRunning(CloseScope::OtherDockTabs),
+                    "Close Other Terminals",
+                    &format!("Close the other terminals?{}", also_running(&running)),
+                ));
             }
-            self.mark_session_dirty();
             return;
         }
         let pane = self.workbench.focused();
@@ -503,12 +587,22 @@ impl App {
             .iter()
             .filter(|tab| !kept.matches(tab) && tab.is_dirty())
             .count();
+        let running = running_titles(target.tabs.iter().filter(|tab| !kept.matches(tab)));
         self.pending_keep = Some((pane, kept));
         if dirty > 0 {
             self.overlay = Some(modal::confirm(
                 ConfirmAction::CloseOtherTabs(pane),
                 "Unsaved Changes",
-                &format!("Save changes in {dirty} other tab(s) before closing them?"),
+                &format!(
+                    "Save changes in {dirty} other tab(s) before closing them?{}",
+                    also_running(&running)
+                ),
+            ));
+        } else if !running.is_empty() {
+            self.overlay = Some(modal::confirm(
+                ConfirmAction::CloseRunning(CloseScope::OtherTabs(pane)),
+                "Close Other Tabs",
+                &format!("Close the other tabs?{}", also_running(&running)),
             ));
         } else {
             self.force_close_others(pane);
@@ -541,6 +635,17 @@ impl App {
         {
             self.activate_tab(owner, index);
         }
+    }
+
+    /// Closes every dock terminal but the active one.
+    pub(super) fn force_close_other_dock_tabs(&mut self) {
+        let active = self.dock.active;
+        for index in (0..self.dock.tabs.len()).rev() {
+            if index != active {
+                self.dock.close(index);
+            }
+        }
+        self.mark_session_dirty();
     }
 
     pub(super) fn force_close_all(&mut self) {
@@ -598,17 +703,19 @@ impl App {
         }
     }
 
+    /// Closes the active terminal, asking first while it is still running a program.
     pub(super) fn close_terminal(&mut self) {
         match self.focus {
-            Focus::Dock => self.dock.close_active(),
+            Focus::Dock if !self.dock.tabs.is_empty() => {
+                self.close_tab(DOCK_PANE, self.dock.active)
+            }
             Focus::Main => {
                 if matches!(self.workbench.active_tab(), Some(Tab::Terminal(_))) {
-                    self.force_close_active();
+                    self.close_active();
                 }
             }
             _ => {}
         }
-        self.mark_session_dirty();
     }
 
     pub(super) fn active_terminal_mut(&mut self) -> Option<&mut TerminalTab> {
@@ -646,5 +753,26 @@ pub(super) fn overlaps_region_axis(
             let right = (current.x + current.width).min(candidate.x + candidate.width);
             right > left
         }
+    }
+}
+
+/// The titles of the terminal tabs among `tabs` that are still running a program.
+fn running_titles<'a>(tabs: impl Iterator<Item = &'a Tab>) -> Vec<String> {
+    tabs.filter_map(|tab| match tab {
+        Tab::Terminal(terminal) if terminal.is_busy() => Some(terminal.title.clone()),
+        _ => None,
+    })
+    .collect()
+}
+
+/// A sentence naming the running programs that closing or switching stops, or nothing.
+pub(super) fn also_running(titles: &[String]) -> String {
+    if titles.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " Still running: {}. Their programs are stopped.",
+            titles.join(", ")
+        )
     }
 }

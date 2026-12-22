@@ -627,8 +627,9 @@ impl App {
         };
         let base = overlay.base_mut();
         base.search_matches = count.parse().ok();
+        let noun = if count == "1" { "match" } else { "matches" };
         base.title = format!(
-            "{} · {count} matches",
+            "{} · {count} {noun}",
             if base.replace_mode {
                 "Find and Replace"
             } else {

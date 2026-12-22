@@ -80,6 +80,9 @@ pub struct TerminalTab {
     last_generation: u64,
     pub ai_provider: Option<String>,
     pub ai_session_id: Option<String>,
+    /// When a Codex tab that started without a session ID was opened, so it can take the ID
+    /// of the session Codex saves once it has a message.
+    pub ai_started_at: Option<std::time::SystemTime>,
     pub exited: Option<u32>,
     reported_focus: Option<bool>,
     input_error: Option<String>,
@@ -136,6 +139,7 @@ impl TerminalTab {
             last_generation: 0,
             ai_provider: None,
             ai_session_id: None,
+            ai_started_at: None,
             exited: None,
             reported_focus: None,
             input_error: None,
@@ -183,6 +187,7 @@ impl TerminalTab {
             last_generation: 0,
             ai_provider: None,
             ai_session_id: None,
+            ai_started_at: None,
             exited: None,
             reported_focus: None,
             input_error: None,

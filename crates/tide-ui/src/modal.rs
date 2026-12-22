@@ -57,6 +57,17 @@ pub enum PromptAction {
     },
 }
 
+/// Which tabs a [`ConfirmAction::CloseRunning`] closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseScope {
+    Pane(usize),
+    /// Every tab in the pane but the one [`crate::app`] keeps.
+    OtherTabs(usize),
+    /// Every dock terminal but the active one.
+    OtherDockTabs,
+    AllTabs,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmAction {
     CloseDirty,
@@ -71,6 +82,8 @@ pub enum ConfirmAction {
     SaveAs(std::path::PathBuf),
     RenamePath(std::path::PathBuf, std::path::PathBuf),
     SwitchSession(String),
+    /// Switch to the named session although terminals are still running programs.
+    SwitchSessionRunning(String),
     QuitDirty,
     /// Quit, or restart, while terminals are still running programs.
     QuitBusy {
@@ -97,6 +110,10 @@ pub enum ConfirmAction {
     ExportResults(std::path::PathBuf),
     /// The terminal's unique serial.
     KillTerminal(u64),
+    /// Close the tab of a terminal, found by its serial, that is still running a program.
+    CloseTerminal(u64),
+    /// Close tabs, none of them unsaved, while some are still running programs.
+    CloseRunning(CloseScope),
     CloseAllTerminals,
     /// The Replace in Files preview's generation.
     ReplaceInFiles(u64),
@@ -362,6 +379,15 @@ impl ModalBase {
         self.input
             .insert_str(char_byte(&self.input, self.cursor), text);
         self.cursor += text.chars().count();
+        self.refilter();
+    }
+
+    /// Empties the text field, as Ctrl+U or typing over a selection does.
+    pub fn clear_field(&mut self) {
+        self.pending_submit = false;
+        self.field_selected = false;
+        self.input.clear();
+        self.cursor = 0;
         self.refilter();
     }
 
@@ -803,7 +829,12 @@ impl ModalBase {
                         _ => "Discard [Y]",
                     }
                 }
-                ModalKind::Confirm(ConfirmAction::CloseAllTerminals) => "Close [Y]",
+                ModalKind::Confirm(
+                    ConfirmAction::CloseAllTerminals
+                    | ConfirmAction::CloseTerminal(_)
+                    | ConfirmAction::CloseRunning(_),
+                ) => "Close [Y]",
+                ModalKind::Confirm(ConfirmAction::SwitchSessionRunning(_)) => "Switch [Y]",
                 ModalKind::Confirm(ConfirmAction::ReplaceInFiles(_)) => "Replace [Y]",
                 ModalKind::Confirm(_) => "Discard [Y]",
                 ModalKind::SaveAs => "Save",
@@ -1041,7 +1072,7 @@ impl ModalBase {
     }
 
     fn render_input(&self, frame: &mut Frame, area: Rect, palette: Palette) {
-        if self.field_selected && matches!(self.kind, ModalKind::Prompt(_)) {
+        if self.field_selected {
             let mut selected = palette;
             selected.input_bg = palette.selection_bg;
             selected.input_fg = palette.selection_fg;
@@ -1280,9 +1311,19 @@ impl ModalBase {
                     }
                     label.push_str(&item.label);
                     let label = format!(" {label}");
-                    let detail = item.detail.clone();
                     let hint = truncate_to_width(&item.hint, hint_width);
                     let hint_column = if hint_width > 0 { hint_width + 3 } else { 0 };
+                    // A detail that does not fit keeps its end, such as a path's file name,
+                    // two columns clear of the label.
+                    let room = (list_area.width as usize)
+                        .saturating_sub(display_width(&label) + hint_column + 2);
+                    let detail = if display_width(&item.detail) <= room {
+                        item.detail.clone()
+                    } else if room > 1 {
+                        crate::display::truncate_start(&item.detail, room)
+                    } else {
+                        String::new()
+                    };
                     let used = display_width(&label) + display_width(&detail) + hint_column;
                     let width = list_area.width as usize;
                     let padding = width.saturating_sub(used);
@@ -1779,7 +1820,11 @@ pub trait Modal {
     }
 
     fn paste(&mut self, text: &str) {
-        self.base_mut().push_str(text);
+        let base = self.base_mut();
+        if base.field_selected && !base.actions_focused {
+            base.clear_field();
+        }
+        base.push_str(text);
     }
 
     fn handle_mouse(&mut self, area: Rect, x: u16, y: u16) -> bool {
@@ -1938,9 +1983,59 @@ fn action_key(base: &mut ModalBase, key: KeyEvent) -> Option<KeyOutcome> {
     None
 }
 
+/// Ctrl+A (or Cmd+A) selects a dialog's text and Ctrl+U clears it. While the text
+/// is selected, typing or deleting replaces it and Left/Home or Right/End keep it
+/// with the cursor at that end. True when the key needs nothing more.
+pub(crate) fn field_key(base: &mut ModalBase, key: KeyEvent) -> bool {
+    if base.actions_focused || matches!(base.kind, ModalKind::Confirm(_)) {
+        return false;
+    }
+    let shortcut = key.modifiers.difference(KeyModifiers::SHIFT);
+    if key.code == KeyCode::Char('a')
+        && (shortcut == KeyModifiers::CONTROL || shortcut == KeyModifiers::SUPER)
+    {
+        base.field_selected = !base.input.is_empty();
+        return true;
+    }
+    if key.code == KeyCode::Char('u') && shortcut == KeyModifiers::CONTROL {
+        base.clear_field();
+        return true;
+    }
+    if !base.field_selected {
+        return false;
+    }
+    match key.code {
+        KeyCode::Char(_) if shortcut.is_empty() => {
+            base.clear_field();
+            false
+        }
+        KeyCode::Backspace | KeyCode::Delete => {
+            base.clear_field();
+            true
+        }
+        KeyCode::Left | KeyCode::Home | KeyCode::Right | KeyCode::End => {
+            base.field_selected = false;
+            base.cursor = if matches!(key.code, KeyCode::Left | KeyCode::Home) {
+                0
+            } else {
+                base.input.chars().count()
+            };
+            true
+        }
+        KeyCode::Enter | KeyCode::Esc => false,
+        _ => {
+            base.field_selected = false;
+            false
+        }
+    }
+}
+
 pub(crate) fn default_key(base: &mut ModalBase, key: KeyEvent) -> KeyOutcome {
     if base.kind == ModalKind::Completion && key.code == KeyCode::Tab && key.modifiers.is_empty() {
         return KeyOutcome::Submit;
+    }
+    if field_key(base, key) {
+        return KeyOutcome::None;
     }
     if let Some(outcome) = action_key(base, key) {
         return outcome;
@@ -2366,6 +2461,10 @@ impl FileBrowserModal {
         if let Some(outcome) = action_key(&mut self.base, key) {
             return outcome;
         }
+        if field_key(&mut self.base, key) {
+            self.row_selected = false;
+            return KeyOutcome::None;
+        }
         match key.code {
             KeyCode::Esc => KeyOutcome::Close,
             KeyCode::Enter => {
@@ -2463,49 +2562,6 @@ impl PromptModal {
         base.field_selected = !initial.is_empty();
         Self { base }
     }
-
-    /// Applies `key` to a selected pre-filled value: typing or deleting replaces it,
-    /// and Left/Home or Right/End keep it with the cursor at that end. True when the
-    /// key needs nothing more.
-    fn replace_selection(&mut self, key: KeyEvent) -> bool {
-        if !self.base.field_selected || self.base.actions_focused {
-            return false;
-        }
-        let plain = !key.modifiers.intersects(
-            KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER | KeyModifiers::META,
-        );
-        match key.code {
-            KeyCode::Char(_) if plain => {
-                self.clear_selected();
-                false
-            }
-            KeyCode::Backspace | KeyCode::Delete => {
-                self.clear_selected();
-                true
-            }
-            KeyCode::Left | KeyCode::Home | KeyCode::Right | KeyCode::End => {
-                self.base.field_selected = false;
-                self.base.cursor = if matches!(key.code, KeyCode::Left | KeyCode::Home) {
-                    0
-                } else {
-                    self.base.input.chars().count()
-                };
-                true
-            }
-            KeyCode::Enter | KeyCode::Esc => false,
-            _ => {
-                self.base.field_selected = false;
-                false
-            }
-        }
-    }
-
-    fn clear_selected(&mut self) {
-        self.base.field_selected = false;
-        self.base.input.clear();
-        self.base.cursor = 0;
-        self.base.refilter();
-    }
 }
 
 impl Modal for PromptModal {
@@ -2530,16 +2586,13 @@ impl Modal for PromptModal {
                 save: true,
             });
         }
-        if self.replace_selection(key) {
-            return ModalOutcome::None;
-        }
         let outcome = default_key(&mut self.base, key);
         resolve(self, outcome)
     }
 
     fn paste(&mut self, text: &str) {
         if self.base.field_selected && !self.base.actions_focused {
-            self.clear_selected();
+            self.base.clear_field();
         }
         self.base.push_str(text);
     }
@@ -3284,6 +3337,39 @@ mod tests {
         assert_eq!(modal.handle_key(key).key(), KeyOutcome::Submit);
         let key = modal.click_key(area, last.x + 1, last.y).unwrap();
         assert_eq!(modal.handle_key(key).key(), KeyOutcome::Close);
+    }
+
+    #[test]
+    fn a_detail_too_long_for_its_row_keeps_its_end_clear_of_the_label() {
+        let path = "/opt/tools/nvm/versions/node/v24.15.0/lib/node/bin/gemini";
+        let modal = ai_cli_picker(vec![
+            ModalItem::new("Codex", "/usr/local/bin/codex", "codex"),
+            ModalItem::new("Gemini CLI", path, "gemini"),
+        ]);
+        let backend = ratatui::backend::TestBackend::new(80, 24);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| modal.render(frame, frame.area(), crate::palette::Palette::ultra_dusk()))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let rows = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>();
+        let gemini = rows
+            .iter()
+            .find(|row| row.contains("Gemini CLI"))
+            .expect("the Gemini row is drawn");
+        assert!(gemini.contains("Gemini CLI  "), "{gemini}");
+        assert!(
+            gemini.contains("…") && gemini.contains("/bin/gemini"),
+            "{gemini}"
+        );
+        let codex = rows.iter().find(|row| row.contains("Codex")).unwrap();
+        assert!(codex.contains("/usr/local/bin/codex"), "{codex}");
     }
 
     #[test]

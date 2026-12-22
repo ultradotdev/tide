@@ -19,7 +19,7 @@ Tide opens shells in the bottom dock or as ordinary tabs in the main panes. AI a
 
 The dock's `+` button also opens a terminal, and **Move Active Tab to Main Pane...** moves a terminal between the dock and the panes.
 
-**Kill Terminal** stops every process in a terminal and leaves its tab marked with the exit status, as when the shell exits; it asks first while a command or agent is running. **Close All Terminals** closes the shell terminals in the dock and the panes, asking first if one is busy; agent tabs stay open. Quitting or restarting Tide also asks first while any terminal or agent is still running a program. Terminal commands act on the focused terminal, or on the dock's active terminal when focus is elsewhere.
+**Kill Terminal** stops every process in a terminal and leaves its tab marked with the exit status, as when the shell exits; it asks first while a command or agent is running. **Close All Terminals** closes the shell terminals in the dock and the panes, asking first if one is busy; agent tabs stay open. Closing a terminal or agent tab, its pane, or other tabs with it also asks first while it is still running a program, and quitting, restarting or switching to another saved session asks first while any terminal or agent is. A terminal or agent that has exited closes at once. Terminal commands act on the focused terminal, or on the dock's active terminal when focus is elsewhere.
 
 New terminals start in the workspace folder with the program in `terminal.shell` (`""`); when it is empty Tide uses `$SHELL`, then `/bin/sh`. Bash, zsh and sh start as interactive login shells. Terminals report `TERM=xterm-256color`, `COLORTERM=truecolor` and `TERM_PROGRAM=tide`. Shell and scrollback changes apply to new terminals.
 

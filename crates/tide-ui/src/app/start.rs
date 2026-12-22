@@ -314,7 +314,10 @@ impl App {
                 };
                 columns[side].push((
                     Line::from(Span::styled(
-                        format!("  {}", truncate_start(&shown, side_width.saturating_sub(2))),
+                        format!(
+                            "  {}",
+                            crate::display::truncate_start(&shown, side_width.saturating_sub(2))
+                        ),
                         style,
                     )),
                     Some(index),
@@ -426,22 +429,4 @@ impl App {
             index += 1;
         }
     }
-}
-
-/// `text` cut from the left to fit `width` columns, so a path keeps its file name.
-fn truncate_start(text: &str, width: usize) -> String {
-    if display_width(text) <= width {
-        return text.to_owned();
-    }
-    let mut kept = String::new();
-    let mut used = 1;
-    for character in text.chars().rev() {
-        let character_width = display_width(character.encode_utf8(&mut [0; 4]));
-        if used + character_width > width {
-            break;
-        }
-        used += character_width;
-        kept.insert(0, character);
-    }
-    format!("…{kept}")
 }

@@ -107,6 +107,23 @@ impl CliProvider {
 }
 
 impl CliProvider {
+    /// Arguments for reopening a session Tide saved. A Claude Code or Gemini session that
+    /// never had a message was not saved by its CLI, which then cannot resume it, so it
+    /// starts again under the same ID instead.
+    pub fn restore_args(
+        self,
+        cwd: &Path,
+        session_id: Option<&str>,
+        home: Option<&Path>,
+    ) -> Vec<String> {
+        if let (Some(id), Some(home)) = (session_id.filter(|id| safe_session_id(id)), home)
+            && cli_saved_session(self, home, id) == Some(false)
+        {
+            return vec!["--session-id".to_owned(), id.to_owned()];
+        }
+        self.launch_args(cwd, session_id)
+    }
+
     /// Prepare a new session. Providers that accept a caller-supplied ID return
     /// it so the tab can be deduped and restored; others return `None`.
     pub fn prepare_new(self, cwd: &Path) -> (Vec<String>, Option<String>) {
@@ -261,6 +278,61 @@ fn find_in_path(command: &str) -> Option<PathBuf> {
             candidate.is_file().then_some(candidate)
         })
     })
+}
+
+/// Whether the CLI has saved the session with this ID, for the CLIs that take the ID of a
+/// new session from Tide; `None` for the others, and when it cannot tell. A CLI saves a
+/// session only once it has a message.
+///
+/// Claude Code keeps `~/.claude/projects/<folder>/<id>.jsonl`. Gemini CLI keeps
+/// `~/.gemini/tmp/<project>/chats/session-<time>-<first 8 of id>.json` or `.jsonl`, so a
+/// match there may be another session that shares those 8 characters: Tide then resumes,
+/// as it always did.
+#[must_use]
+pub fn cli_saved_session(provider: CliProvider, home: &Path, id: &str) -> Option<bool> {
+    if !safe_session_id(id) {
+        return None;
+    }
+    let root = match provider {
+        CliProvider::ClaudeCode => home.join(".claude").join("projects"),
+        CliProvider::Gemini => home.join(".gemini").join("tmp"),
+        _ => return None,
+    };
+    let claude = format!("{id}.jsonl");
+    let short = id.chars().take(8).collect::<String>();
+    let gemini = [format!("-{short}.json"), format!("-{short}.jsonl")];
+    let saved_in = |dir: &Path| match provider {
+        CliProvider::ClaudeCode => dir.join(&claude).is_file(),
+        _ => std::fs::read_dir(dir.join("chats")).is_ok_and(|entries| {
+            entries.flatten().any(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                name.starts_with("session-")
+                    && gemini.iter().any(|end| name.ends_with(end.as_str()))
+            })
+        }),
+    };
+    for entry in std::fs::read_dir(&root).ok()? {
+        let entry = entry.ok()?;
+        if entry.file_type().ok()?.is_dir() && saved_in(&entry.path()) {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+/// The creation time, in milliseconds since the Unix epoch, of a version 7 UUID such as a
+/// Codex thread ID. `None` for any other ID.
+#[must_use]
+pub fn uuid_v7_millis(id: &str) -> Option<u64> {
+    let hex = id.replace('-', "");
+    if id.len() != 36 || hex.len() != 32 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    if hex.as_bytes()[12] != b'7' {
+        return None;
+    }
+    u64::from_str_radix(&hex[..12], 16).ok()
 }
 
 pub(crate) fn new_uuid() -> String {
@@ -1359,6 +1431,64 @@ fn string_field(value: &Value, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_its_cli_never_saved_restarts_under_its_id_instead_of_resuming() {
+        let home = tempfile::tempdir().unwrap();
+        let cwd = home.path().join("work");
+        let id = "24e49215-630f-47cc-b696-333f420f4dc6";
+        let resume = |provider: CliProvider| provider.launch_args(&cwd, Some(id));
+        let fresh = vec!["--session-id".to_owned(), id.to_owned()];
+        // Without the CLI's folders Tide cannot tell, so it resumes as before.
+        for provider in [CliProvider::ClaudeCode, CliProvider::Gemini] {
+            assert_eq!(cli_saved_session(provider, home.path(), id), None);
+        }
+        std::fs::create_dir_all(home.path().join(".claude/projects/-work")).unwrap();
+        std::fs::create_dir_all(home.path().join(".gemini/tmp/work/chats")).unwrap();
+        for provider in [CliProvider::ClaudeCode, CliProvider::Gemini] {
+            assert_eq!(cli_saved_session(provider, home.path(), id), Some(false));
+            assert_eq!(
+                provider.restore_args(&cwd, Some(id), Some(home.path())),
+                fresh
+            );
+        }
+        std::fs::write(
+            home.path()
+                .join(format!(".claude/projects/-work/{id}.jsonl")),
+            "{}",
+        )
+        .unwrap();
+        std::fs::write(
+            home.path()
+                .join(".gemini/tmp/work/chats/session-2026-12-19T20-00-24e49215.jsonl"),
+            "{}",
+        )
+        .unwrap();
+        for provider in [CliProvider::ClaudeCode, CliProvider::Gemini] {
+            assert_eq!(cli_saved_session(provider, home.path(), id), Some(true));
+            assert_eq!(
+                provider.restore_args(&cwd, Some(id), Some(home.path())),
+                resume(provider)
+            );
+        }
+        // Other CLIs are resumed as before.
+        assert_eq!(
+            CliProvider::Codex.restore_args(&cwd, Some(id), Some(home.path())),
+            CliProvider::Codex.launch_args(&cwd, Some(id))
+        );
+    }
+
+    #[test]
+    fn a_version_7_uuid_gives_its_creation_time() {
+        // 0x01a2919ef306 ms is 2026-12-19, when this Codex thread was made.
+        assert_eq!(
+            uuid_v7_millis("01a2919e-f306-7bb0-bbbf-88f405def0e1"),
+            Some(0x01a2_919e_f306)
+        );
+        assert_eq!(uuid_v7_millis("01a2919e-f306-4bb0-bbbf-88f405def0e1"), None);
+        assert_eq!(uuid_v7_millis("native-1"), None);
+        assert_eq!(uuid_v7_millis("01a2919e-f306-7bb0-bbbf-88f405def0eZ"), None);
+    }
 
     #[test]
     fn an_ineligible_account_is_not_a_sign_in_problem() {

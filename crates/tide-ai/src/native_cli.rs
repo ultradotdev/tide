@@ -24,6 +24,10 @@ const CODEX_BUDGET: Duration = Duration::from_secs(15);
 const WATCHDOG_GRACE: Duration = Duration::from_secs(3);
 /// The lifetime of a temporary `opencode serve`.
 const OPENCODE_LIFETIME: Duration = Duration::from_secs(8);
+/// How long OpenCode has to create a session. The first after installing OpenCode sets up its
+/// data and downloads what it needs, which took 34 seconds with OpenCode 1.19.
+const OPENCODE_CREATE_LIFETIME: Duration = Duration::from_secs(90);
+const OPENCODE_CREATE_TIMEOUT: Duration = Duration::from_secs(75);
 
 #[derive(Clone, Default)]
 pub struct Cancellation(std::sync::Arc<std::sync::atomic::AtomicBool>);
@@ -306,6 +310,8 @@ pub struct OpenCodeClient {
     origin: String,
     password: String,
     client: reqwest::Client,
+    /// How long a request other than the health check may take.
+    timeout: Duration,
 }
 
 enum StartFailure {
@@ -323,8 +329,24 @@ impl From<String> for StartFailure {
 
 impl OpenCodeClient {
     pub async fn start(executable: &Path, workspace: &Path) -> Result<Self, String> {
+        Self::start_for(
+            executable,
+            workspace,
+            OPENCODE_LIFETIME,
+            Duration::from_secs(2),
+        )
+        .await
+    }
+
+    /// Starts a server that lives at most `lifetime` and gives each request `timeout`.
+    async fn start_for(
+        executable: &Path,
+        workspace: &Path,
+        lifetime: Duration,
+        timeout: Duration,
+    ) -> Result<Self, String> {
         for _ in 0..3 {
-            match Self::start_once(executable, workspace).await {
+            match Self::start_once(executable, workspace, lifetime, timeout).await {
                 Ok(server) => return Ok(server),
                 Err(StartFailure::Exited) => {}
                 Err(StartFailure::Fatal(error)) => return Err(error),
@@ -333,14 +355,19 @@ impl OpenCodeClient {
         Err("OpenCode server exited before becoming ready".into())
     }
 
-    async fn start_once(executable: &Path, workspace: &Path) -> Result<Self, StartFailure> {
+    async fn start_once(
+        executable: &Path,
+        workspace: &Path,
+        lifetime: Duration,
+        timeout: Duration,
+    ) -> Result<Self, StartFailure> {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         drop(listener);
         let password = crate::cli::new_uuid();
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(2))
+            .timeout(timeout)
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| e.to_string())?;
@@ -369,13 +396,14 @@ impl OpenCodeClient {
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null()),
-            OPENCODE_LIFETIME,
+            lifetime,
         )?;
         let mut server = Self {
             child,
             origin: format!("http://127.0.0.1:{port}"),
             password,
             client,
+            timeout,
         };
         let deadline = Instant::now() + Duration::from_secs(3);
         for _ in 0..40 {
@@ -417,7 +445,7 @@ impl OpenCodeClient {
             .timeout(if path == "/global/health" {
                 Duration::from_millis(200)
             } else {
-                Duration::from_secs(2)
+                self.timeout
             });
         if let Some(body) = body {
             request = request.json(&body);
@@ -487,23 +515,6 @@ pub fn create_session(
     executable: &Path,
     workspace: &Path,
 ) -> Result<(Vec<String>, Option<String>), String> {
-    if provider == CliProvider::Codex {
-        // The native app-server creates a persistent thread before the CLI is
-        // launched, eliminating ambiguous "new ID since last refresh" matching.
-        // Protocol: https://learn.chatgpt.com/docs/app-server#start-a-thread
-        let result = CodexClient::start(executable, workspace)?.request(
-            "thread/start",
-            json!({"cwd":workspace.display().to_string()}),
-        )?;
-        let id = result
-            .get("thread")
-            .and_then(|thread| thread.get("id"))
-            .and_then(Value::as_str)
-            .filter(|id| safe_session_id(id))
-            .ok_or("Codex did not return a valid thread identity")?
-            .to_owned();
-        return Ok((provider.launch_args(workspace, Some(&id)), Some(id)));
-    }
     if provider != CliProvider::OpenCode {
         return Ok(provider.prepare_new(workspace));
     }
@@ -512,7 +523,13 @@ pub fn create_session(
         .build()
         .map_err(|e| e.to_string())?
         .block_on(async {
-            let server = OpenCodeClient::start(executable, workspace).await?;
+            let server = OpenCodeClient::start_for(
+                executable,
+                workspace,
+                OPENCODE_CREATE_LIFETIME,
+                OPENCODE_CREATE_TIMEOUT,
+            )
+            .await?;
             let session = server
                 .request(reqwest::Method::POST, "/session", Some(json!({})))
                 .await?;
@@ -572,7 +589,6 @@ for line in sys.stdin:
  if r['method']=='thread/list':
   page=r['params']['cursor']
   result={'data':[{'id':'native-2' if page else 'native-1','name':'Actual title','cwd':__WORKSPACE__,'model':'native-model','updatedAt':1700000000}],'nextCursor':None if page else 'page-two'}
- elif r['method']=='thread/start':result={'thread':{'id':'native-new'}}
  else:result={}
  print(json.dumps({'id':r['id'],'result':result}),flush=True)
 "#.replace("__LOG__",&serde_json::to_string(&log.display().to_string()).unwrap()).replace("__WORKSPACE__",&serde_json::to_string(&workspace.display().to_string()).unwrap());
@@ -594,18 +610,11 @@ for line in sys.stdin:
             .request("thread/archive", json!({"threadId":"native-1"}))
             .unwrap();
         drop(client);
+        // Codex saves a thread only once it has a message, so `codex resume` cannot open one
+        // made through `thread/start`. A new session starts the CLI itself, without an ID.
         let (args, id) = create_session(CliProvider::Codex, &executable, &workspace).unwrap();
-        assert_eq!(id.as_deref(), Some("native-new"));
-        assert_eq!(
-            args,
-            vec![
-                "resume",
-                "-C",
-                workspace.to_str().unwrap(),
-                "--",
-                "native-new"
-            ]
-        );
+        assert_eq!(id, None);
+        assert_eq!(args, vec!["-C", workspace.to_str().unwrap()]);
         let calls = std::fs::read_to_string(log).unwrap();
         assert!(
             calls.contains("page-two")

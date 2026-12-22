@@ -142,11 +142,23 @@ impl App {
     }
 
     pub(super) fn open_named_session(&mut self, name: &str) {
+        let running = self.busy_terminal_titles();
         if self.has_dirty_tabs() {
             self.overlay = Some(modal::confirm(
                 ConfirmAction::SwitchSession(name.into()),
                 "Switch Session",
-                "Save a recovery snapshot of the current session and switch?",
+                &format!(
+                    "Save a recovery snapshot of the current session and switch?{}",
+                    super::panes::also_running(&running)
+                ),
+            ));
+            return;
+        }
+        if !running.is_empty() {
+            self.overlay = Some(modal::confirm(
+                ConfirmAction::SwitchSessionRunning(name.into()),
+                "Switch Session",
+                &format!("Switch to {name}?{}", super::panes::also_running(&running)),
             ));
             return;
         }
@@ -713,7 +725,9 @@ impl App {
                 ));
                 continue;
             };
-            let args = provider.launch_args(&cwd, ai_cli_pane.session_id.as_deref());
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            let args =
+                provider.restore_args(&cwd, ai_cli_pane.session_id.as_deref(), home.as_deref());
             let mut spec = SpawnSpec::new(status.display().to_string(), args);
             spec.scrollback = scrollback;
             if let Ok(mut tab) = TerminalTab::spawn_configured(

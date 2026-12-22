@@ -436,3 +436,85 @@ fn an_ineligible_account_is_not_shown_as_signed_out() {
     assert!(message.contains("account can't use it"), "{message}");
     assert!(message.contains("IneligibleTierError"), "{message}");
 }
+
+/// A version 7 UUID created `offset_ms` after `base`, as Codex makes its thread IDs.
+fn codex_id(base: std::time::SystemTime, offset_ms: i64) -> String {
+    let millis = i64::try_from(
+        base.duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap()
+        + offset_ms;
+    let hex = format!("{millis:012x}");
+    format!(
+        "{}-{}-7000-8000-{:012x}",
+        &hex[..8],
+        &hex[8..12],
+        offset_ms.unsigned_abs()
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_codex_tab_starts_without_an_id_and_takes_the_session_codex_saves() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_home, mut app) = test_app();
+    let executable = app.workspace.join("fake-codex");
+    std::fs::write(&executable, "#!/bin/sh\necho \"$@\"\nexec sleep 30\n").unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+    app.ai.cli_status = vec![CliStatus {
+        provider: CliProvider::Codex,
+        installed: true,
+        executable: Some(executable),
+    }];
+    // Codex used to be given an ID made through its app-server, which `codex resume` could
+    // not open. It now starts plainly, in the workspace.
+    app.with_ai(|ai, ui| ai.launch_cli(CliProvider::Codex, None, ui));
+    let terminal = |app: &App| match app.workbench.active_tab() {
+        Some(Tab::Terminal(terminal)) => (terminal.ai_session_id.clone(), terminal.title.clone()),
+        _ => panic!("the Codex tab is not active"),
+    };
+    assert_eq!(terminal(&app), (None, "Codex".to_owned()));
+    // Until Codex saves the session, the tab is not saved for restoring.
+    assert!(app.build_session().ai_cli_panes.is_empty());
+
+    let session = |id: String, cwd: &Path| CliSession {
+        provider_id: "codex".into(),
+        session_id: id,
+        title: "fix the tests".into(),
+        cwd: Some(cwd.display().to_string()),
+        model: None,
+        updated_at: None,
+    };
+    let now = std::time::SystemTime::now();
+    let older = session(codex_id(now, -60_000), &app.workspace);
+    let elsewhere = session(
+        codex_id(now, 1_000),
+        &app.workspace.with_file_name("elsewhere"),
+    );
+    let report = |sessions| {
+        AppEvent::Ai(AiEvent::Sessions(DiscoveryReport {
+            sessions,
+            ..DiscoveryReport::default()
+        }))
+    };
+    // A session from before the tab opened, or in another folder, is not this tab's.
+    app.handle_background(report(vec![older.clone(), elsewhere.clone()]));
+    assert_eq!(terminal(&app).0, None);
+
+    // Two new sessions in the workspace could each be the tab's, so it takes neither.
+    let first = session(codex_id(now, 1_000), &app.workspace);
+    let second = session(codex_id(now, 2_000), &app.workspace);
+    app.handle_background(report(vec![older.clone(), first.clone(), second]));
+    assert_eq!(terminal(&app).0, None);
+
+    app.handle_background(report(vec![older, elsewhere, first.clone()]));
+    let (id, title) = terminal(&app);
+    assert_eq!(id.as_deref(), Some(first.session_id.as_str()));
+    assert_eq!(
+        title,
+        format!("Codex {}", crate::display::short_id(&first.session_id))
+    );
+    assert_eq!(app.build_session().ai_cli_panes.len(), 1);
+}

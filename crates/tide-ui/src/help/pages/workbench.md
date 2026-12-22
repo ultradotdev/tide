@@ -53,7 +53,7 @@ Region traversal skips hidden regions. When it enters the workspace sidebar, foc
 
 **{{label:file.closeOthers}}** closes every tab in the pane except the active one, asking first about unsaved changes.
 
-Add Tab offers a new file, Quick Open, a terminal, a SQL editor or an AI agent in the focused pane, and can add any sidebar section back. Tabs keep their state when they move. Closing the last pane is refused, and closing a pane with unsaved changes asks first. An empty pane stays until you close it.
+Add Tab offers a new file, Quick Open, a terminal, a SQL editor or an AI agent in the focused pane, and can add any sidebar section back. Tabs keep their state when they move. Closing the last pane is refused, and closing a pane with unsaved changes, or with a terminal or agent still running, asks first. An empty pane stays until you close it.
 
 Each tab has a `×` close button. When the tabs do not fit, `‹` and `›` scroll the strip and the mouse wheel scrolls it too; `▾` lists every tab, and ends with **Split Right** and **Split Down**, which split that pane without taking room in its tab bar.
 
@@ -69,6 +69,6 @@ Drag a region divider to resize it. Arrow buttons at the main region's top corne
 
 ## Dialogs
 
-Dialogs wrap their text and line up their buttons. Save and confirm actions and destructive discard or delete actions use distinct colors, and a destructive confirmation starts on Cancel. Keyboard selection and mouse clicks run the same action. Clicking outside closes ordinary pickers; confirmations, Save As and forms stay open until you choose. A prompt that opens with a value, such as Go to Line or Rename, has it selected: typing replaces it, and Left, Right, Home or End keeps it so you can edit it.
+Dialogs wrap their text and line up their buttons. Save and confirm actions and destructive discard or delete actions use distinct colors, and a destructive confirmation starts on Cancel. Keyboard selection and mouse clicks run the same action. Clicking outside closes ordinary pickers; confirmations, Save As and forms stay open until you choose. A prompt that opens with a value, such as Go to Line or Rename, has it selected: typing replaces it, and Left, Right, Home or End keeps it so you can edit it. In the palette and any dialog with a text field, `Ctrl+A` selects the text, so typing or Backspace replaces it, and `Ctrl+U` clears it.
 
 See {{help:keyboard-shortcuts}} for every key.
