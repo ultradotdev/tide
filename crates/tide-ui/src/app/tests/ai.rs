@@ -518,3 +518,154 @@ fn a_new_codex_tab_starts_without_an_id_and_takes_the_session_codex_saves() {
     );
     assert_eq!(app.build_session().ai_cli_panes.len(), 1);
 }
+
+fn many_sessions(app: &App, provider: CliProvider, count: usize) -> Vec<CliSession> {
+    (0..count)
+        .map(|index| CliSession {
+            provider_id: provider.id().into(),
+            session_id: format!("{}-{index:03}", provider.id()),
+            title: format!("chat {index:03}"),
+            cwd: Some(app.workspace.display().to_string()),
+            model: None,
+            // The first is the newest.
+            updated_at: Some(format!(
+                "2026-01-01T{:02}:{:02}:00Z",
+                23 - index / 60,
+                59 - index % 60
+            )),
+        })
+        .collect()
+}
+
+fn report(provider: CliProvider, state: DiscoveryState, sessions: Vec<CliSession>) -> AppEvent {
+    AppEvent::Ai(AiEvent::Provider(ProviderDiscovery {
+        provider,
+        state,
+        sessions,
+        error: None,
+        notice: None,
+    }))
+}
+
+fn shown_sessions(app: &App) -> Vec<String> {
+    app.ai
+        .rows()
+        .into_iter()
+        .filter_map(|row| match row {
+            AgentRow::Session(index) => Some(app.ai.agent_sessions[index].session_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn agents_show_ten_sessions_each_and_more_on_request() {
+    let (_home, mut app) = test_app();
+    let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+    let claude = CliProvider::ClaudeCode;
+    let sessions = many_sessions(&app, claude, 25);
+    app.handle_background(report(claude, DiscoveryState::Ok, sessions.clone()));
+    let codex = many_sessions(&app, CliProvider::Codex, 3);
+    app.handle_background(report(CliProvider::Codex, DiscoveryState::Ok, codex));
+    // Ten Claude sessions and every Codex one; only Claude has more.
+    assert_eq!(shown_sessions(&app).len(), 13);
+    assert_eq!(app.ai.rows()[11], AgentRow::More(claude, 15));
+    assert_eq!(
+        app.ai
+            .rows()
+            .iter()
+            .filter(|row| matches!(row, AgentRow::More(..)))
+            .count(),
+        1
+    );
+    assert_eq!(
+        app.ai.session_items().len(),
+        28,
+        "the picker lists them all"
+    );
+
+    // A refresh leaves the selection on the row, and Enter puts it on the first new session.
+    app.ai.agent_row = 11;
+    app.handle_background(report(claude, DiscoveryState::Ok, sessions));
+    assert_eq!(app.ai.agent_row, 11);
+    app.with_ai(|ai, ui| ai.handle_agents_key(key(KeyCode::Enter), ui));
+    assert_eq!(
+        app.with_ai(|ai, ui| ai.selected_session(ui)).unwrap().1,
+        "claude-code-010"
+    );
+    assert_eq!(app.ai.rows()[21], AgentRow::More(claude, 5));
+
+    // A click shows the rest.
+    app.ai.agents_visible = true;
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40)).unwrap();
+    terminal.draw(|frame| app.draw(frame)).unwrap();
+    let screen = terminal.backend().to_string();
+    assert!(screen.contains("Show 5 more (5 left)"), "{screen}");
+    click_hit(&mut app, |hit| *hit == HitTarget::AgentMore(claude));
+    assert_eq!(shown_sessions(&app).len(), 28);
+
+    // Collapsing and expanding starts from ten again.
+    app.with_ai(|ai, ui| ai.toggle_provider(claude, ui));
+    app.with_ai(|ai, ui| ai.toggle_provider(claude, ui));
+    assert_eq!(app.ai.rows()[11], AgentRow::More(claude, 15));
+
+    // A search looks through the hidden ones too.
+    app.ai.agent_query = "chat 02".into();
+    assert_eq!(
+        shown_sessions(&app),
+        ["020", "021", "022", "023", "024"].map(|id| format!("claude-code-{id}"))
+    );
+}
+
+#[test]
+fn a_session_open_in_a_tab_shows_however_old_it_is() {
+    let (_home, mut app) = test_app();
+    let claude = CliProvider::ClaudeCode;
+    let sessions = many_sessions(&app, claude, 25);
+    app.handle_background(report(claude, DiscoveryState::Ok, sessions));
+    app.ai.agent_row = 11;
+    app.ai
+        .set_open_sessions([(claude.id().to_owned(), "claude-code-020".to_owned())].into());
+    assert_eq!(shown_sessions(&app).last().unwrap(), "claude-code-020");
+    assert_eq!(app.ai.rows()[12], AgentRow::More(claude, 14));
+    assert_eq!(app.ai.agent_row, 12, "the selection stays on Show more");
+}
+
+#[test]
+fn the_newest_sessions_show_while_the_rest_are_listed() {
+    let (_home, mut app) = test_app();
+    let codex = CliProvider::Codex;
+    app.ai.cli_status = vec![CliStatus {
+        provider: codex,
+        installed: true,
+        executable: None,
+    }];
+    app.ai.agents_visible = true;
+    app.ai.agents_loading = true;
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(170, 40)).unwrap();
+    let mut screen = |app: &mut App| {
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        terminal.backend().to_string()
+    };
+    let first = screen(&mut app);
+    assert!(first.contains("Loading sessions…"), "{first}");
+
+    let sessions = many_sessions(&app, codex, 25);
+    app.handle_background(report(
+        codex,
+        DiscoveryState::Loading,
+        sessions[..10].to_vec(),
+    ));
+    assert_eq!(shown_sessions(&app).len(), 10);
+    assert!(screen(&mut app).contains("Codex (10+)"));
+
+    app.handle_background(report(codex, DiscoveryState::Ok, sessions.clone()));
+    assert!(screen(&mut app).contains("Codex (25)"));
+
+    // Refreshing keeps the list as it is until the new one is complete.
+    let stale = many_sessions(&app, codex, 30);
+    app.handle_background(report(codex, DiscoveryState::Loading, stale));
+    assert_eq!(app.ai.agent_sessions.len(), 25);
+    app.handle_background(report(codex, DiscoveryState::Ok, sessions[..12].to_vec()));
+    assert_eq!(app.ai.agent_sessions.len(), 12);
+}

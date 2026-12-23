@@ -376,6 +376,8 @@ pub struct CliSession {
 #[serde(rename_all = "snake_case")]
 pub enum DiscoveryState {
     Ok,
+    /// Some of the sessions, while the rest are still being listed.
+    Loading,
     Partial,
     Unavailable,
     Error,
@@ -431,6 +433,8 @@ pub fn discover_all_with_status(home: &Path, workspace: &Path) -> DiscoveryRepor
     discover_all_with_updates(home, workspace, |_| {})
 }
 
+/// Full discovery. `update` gets each provider's report as it finishes and, before that,
+/// the sessions found so far as [`DiscoveryState::Loading`] reports.
 pub fn discover_all_with_updates(
     home: &Path,
     workspace: &Path,
@@ -447,7 +451,7 @@ pub fn discover_all_with_updates(
                     provider,
                     scope.spawn(move || {
                         let _scope = cancellation.map(crate::native_cli::CancellationScope::enter);
-                        let result = discover_provider(provider, home, workspace);
+                        let result = discover_provider(provider, home, workspace, update);
                         update(result.clone());
                         result
                     }),
@@ -499,13 +503,38 @@ pub fn discover_all_with_updates(
     }
 }
 
-fn discover_provider(provider: CliProvider, home: &Path, workspace: &Path) -> ProviderDiscovery {
+/// Lists a provider's sessions. `update` gets the ones found so far, as
+/// [`DiscoveryState::Loading`] reports, while a long listing runs.
+fn discover_provider(
+    provider: CliProvider,
+    home: &Path,
+    workspace: &Path,
+    update: &dyn Fn(ProviderDiscovery),
+) -> ProviderDiscovery {
+    let progress = |mut sessions: Vec<CliSession>| {
+        if sessions.is_empty() {
+            return;
+        }
+        normalize_sessions(&mut sessions);
+        canonicalize_session_cwds(&mut sessions);
+        update(ProviderDiscovery {
+            provider,
+            state: DiscoveryState::Loading,
+            sessions,
+            error: None,
+            notice: None,
+        });
+    };
     let result = match provider {
-        CliProvider::ClaudeCode => Ok(discover_claude_sessions(&home.join(".claude/projects"))),
+        CliProvider::ClaudeCode => Ok(list_claude_sessions(
+            &home.join(".claude/projects"),
+            Some(workspace),
+            &progress,
+        )),
         CliProvider::Codex => {
             if let Some(executable) = provider_executable(provider) {
                 match crate::native_cli::CodexClient::start(&executable, workspace)
-                    .and_then(|mut client| client.sessions(workspace))
+                    .and_then(|mut client| client.sessions(&progress))
                 {
                     Ok(sessions) => Ok(sessions),
                     Err(error) => {
@@ -1267,10 +1296,57 @@ fn read_codex_jsonl(root: &Path) -> Vec<CliSession> {
 
 /// One row per main Claude session; subagent transcripts are not sessions.
 pub fn discover_claude_sessions(root: &Path) -> Vec<CliSession> {
+    list_claude_sessions(root, None, &|_| {})
+}
+
+/// Lists Claude sessions, reading `workspace`'s own project folders first and passing what
+/// they hold to `progress` before the other projects are read.
+fn list_claude_sessions(
+    root: &Path,
+    workspace: Option<&Path>,
+    progress: &dyn Fn(Vec<CliSession>),
+) -> Vec<CliSession> {
+    let prefixes = workspace
+        .into_iter()
+        .flat_map(|path| [Some(path.to_path_buf()), std::fs::canonicalize(path).ok()])
+        .flatten()
+        .map(|path| claude_project_name(&path))
+        .collect::<Vec<_>>();
+    let (own, other): (Vec<_>, Vec<_>) = newest_entries(root).into_iter().partition(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        prefixes.iter().any(|prefix| name.starts_with(prefix))
+    });
     let mut sessions = Vec::new();
-    collect_jsonl(root, &mut sessions, 0, &mut 0);
+    let mut scanned = 0;
+    collect_jsonl(own, &mut sessions, 0, &mut scanned);
+    if !other.is_empty() {
+        progress(sessions.clone());
+    }
+    collect_jsonl(other, &mut sessions, 0, &mut scanned);
     normalize_sessions(&mut sessions);
     sessions
+}
+
+/// The folder name Claude Code keeps a project's sessions under. A folder inside the project
+/// has a name that starts with it. Other folders can match too, so this only sets an order.
+fn claude_project_name(path: &Path) -> String {
+    path.to_string_lossy()
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
+        .collect()
+}
+
+/// A folder's entries, the most recently changed first.
+fn newest_entries(dir: &Path) -> Vec<std::fs::DirEntry> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut entries = entries.flatten().take(4096).collect::<Vec<_>>();
+    entries.sort_by_cached_key(|entry| {
+        std::cmp::Reverse(entry.metadata().ok().and_then(|m| m.modified().ok()))
+    });
+    entries
 }
 
 pub fn normalize_sessions(sessions: &mut Vec<CliSession>) {
@@ -1313,15 +1389,12 @@ pub fn session_updated_at(session: &CliSession) -> Option<i64> {
         })
 }
 
-fn collect_jsonl(dir: &Path, sessions: &mut Vec<CliSession>, depth: usize, scanned: &mut usize) {
-    use std::io::{Read, Seek, SeekFrom};
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut entries = entries.flatten().take(4096).collect::<Vec<_>>();
-    entries.sort_by_key(|entry| {
-        std::cmp::Reverse(entry.metadata().ok().and_then(|m| m.modified().ok()))
-    });
+fn collect_jsonl(
+    entries: Vec<std::fs::DirEntry>,
+    sessions: &mut Vec<CliSession>,
+    depth: usize,
+    scanned: &mut usize,
+) {
     for entry in entries {
         if *scanned >= 2048 {
             return;
@@ -1332,7 +1405,7 @@ fn collect_jsonl(dir: &Path, sessions: &mut Vec<CliSession>, depth: usize, scann
         let path = entry.path();
         if kind.is_dir() {
             if depth < 1 && entry.file_name() != "subagents" {
-                collect_jsonl(&path, sessions, depth + 1, scanned);
+                collect_jsonl(newest_entries(&path), sessions, depth + 1, scanned);
             }
             continue;
         }
@@ -1347,67 +1420,99 @@ fn collect_jsonl(dir: &Path, sessions: &mut Vec<CliSession>, depth: usize, scann
             continue;
         }
         *scanned += 1;
-        let Ok(mut file) = std::fs::File::open(&path) else {
-            continue;
-        };
-        // Read bounded head/tail metadata even for large conversations. Never
-        // deserialize the entire transcript or follow nested subagent trees.
-        let mut bytes = Vec::new();
-        let _ = (&mut file).take(65536).read_to_end(&mut bytes);
-        if file.metadata().is_ok_and(|metadata| metadata.len() > 65536) {
-            let _ = file.seek(SeekFrom::End(-65536));
-            bytes.push(b'\n');
-            let _ = file.take(65536).read_to_end(&mut bytes);
-        }
-        let text = String::from_utf8_lossy(&bytes);
-        let records = text
-            .lines()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .collect::<Vec<_>>();
-        if records
-            .iter()
-            .any(|record| record.get("isSidechain").and_then(Value::as_bool) == Some(true))
-        {
-            continue;
-        }
-        let latest = |key| {
-            records
-                .iter()
-                .rev()
-                .find_map(|record| string_field(record, key))
-        };
-        let session_id = latest("sessionId").or_else(|| {
-            path.file_stem()
-                .and_then(|stem| stem.to_str())
-                .map(str::to_owned)
-        });
-        let Some(session_id) = session_id.filter(|id| safe_session_id(id)) else {
-            continue;
-        };
-        let title = latest("customTitle")
-            .or_else(|| latest("slug"))
-            .unwrap_or_else(|| {
-                format!("Claude session {}", &session_id[..session_id.len().min(8)])
-            });
-        sessions.push(CliSession {
-            provider_id: CliProvider::ClaudeCode.id().to_owned(),
-            session_id,
-            title,
-            cwd: latest("cwd"),
-            model: records
-                .iter()
-                .rev()
-                .find_map(|record| {
-                    record
-                        .get("message")
-                        .and_then(|message| message.get("model"))
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                })
-                .or_else(|| latest("model")),
-            updated_at: latest("timestamp"),
-        });
+        sessions.extend(claude_session(&path));
     }
+}
+
+/// What a session file held when it was last read, and its time and size then.
+type ReadSession = (std::time::SystemTime, u64, Option<CliSession>);
+
+/// The session in a Claude transcript, read again only once the file has changed: the
+/// Agents sidebar lists every session every few seconds, and few change in between.
+fn claude_session(path: &Path) -> Option<CliSession> {
+    static READ: std::sync::LazyLock<
+        std::sync::Mutex<std::collections::HashMap<PathBuf, ReadSession>>,
+    > = std::sync::LazyLock::new(Default::default);
+    let metadata = std::fs::metadata(path).ok()?;
+    let Ok(modified) = metadata.modified() else {
+        return read_claude_session(path);
+    };
+    if let Ok(read) = READ.lock()
+        && let Some((time, size, session)) = read.get(path)
+        && (*time, *size) == (modified, metadata.len())
+    {
+        return session.clone();
+    }
+    let session = read_claude_session(path);
+    if let Ok(mut read) = READ.lock() {
+        // Deleted files are never looked up again; start over before they add up.
+        if read.len() >= 4096 {
+            read.clear();
+        }
+        read.insert(
+            path.to_path_buf(),
+            (modified, metadata.len(), session.clone()),
+        );
+    }
+    session
+}
+
+fn read_claude_session(path: &Path) -> Option<CliSession> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    // Read bounded head/tail metadata even for large conversations. Never
+    // deserialize the entire transcript or follow nested subagent trees.
+    let mut bytes = Vec::new();
+    let _ = (&mut file).take(65536).read_to_end(&mut bytes);
+    if file.metadata().is_ok_and(|metadata| metadata.len() > 65536) {
+        let _ = file.seek(SeekFrom::End(-65536));
+        bytes.push(b'\n');
+        let _ = file.take(65536).read_to_end(&mut bytes);
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let records = text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .collect::<Vec<_>>();
+    if records
+        .iter()
+        .any(|record| record.get("isSidechain").and_then(Value::as_bool) == Some(true))
+    {
+        return None;
+    }
+    let latest = |key| {
+        records
+            .iter()
+            .rev()
+            .find_map(|record| string_field(record, key))
+    };
+    let session_id = latest("sessionId").or_else(|| {
+        path.file_stem()
+            .and_then(|stem| stem.to_str())
+            .map(str::to_owned)
+    });
+    let session_id = session_id.filter(|id| safe_session_id(id))?;
+    let title = latest("customTitle")
+        .or_else(|| latest("slug"))
+        .unwrap_or_else(|| format!("Claude session {}", &session_id[..session_id.len().min(8)]));
+    Some(CliSession {
+        provider_id: CliProvider::ClaudeCode.id().to_owned(),
+        session_id,
+        title,
+        cwd: latest("cwd"),
+        model: records
+            .iter()
+            .rev()
+            .find_map(|record| {
+                record
+                    .get("message")
+                    .and_then(|message| message.get("model"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .or_else(|| latest("model")),
+        updated_at: latest("timestamp"),
+    })
 }
 
 /// Session IDs become CLI arguments, so a leading `-` (an option) is refused.
@@ -1916,6 +2021,43 @@ mod tests {
             1
         );
         assert!(sessions.iter().all(|session| session.title == "same-title"));
+    }
+
+    #[test]
+    fn claude_lists_the_workspace_first_and_reads_a_changed_session_again() {
+        let root = tempfile::tempdir().unwrap();
+        let write = |project: &str, id: &str, slug: &str| {
+            let folder = root.path().join(project);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(
+                folder.join(format!("{id}.jsonl")),
+                format!(r#"{{"sessionId":"{id}","slug":"{slug}","cwd":"/work/my.app"}}"#),
+            )
+            .unwrap();
+        };
+        write("-work-my-app", "own", "first");
+        write("-work-my-app-crates", "inside", "first");
+        write("-work-other", "other", "first");
+        let list = || {
+            let shown = std::cell::RefCell::new(Vec::new());
+            let sessions =
+                list_claude_sessions(root.path(), Some(Path::new("/work/my.app")), &|sessions| {
+                    shown.borrow_mut().push(sessions)
+                });
+            (shown.into_inner(), sessions)
+        };
+        let (shown, sessions) = list();
+        assert_eq!(shown.len(), 1);
+        let mut early = shown[0].iter().map(|s| &*s.session_id).collect::<Vec<_>>();
+        early.sort_unstable();
+        assert_eq!(early, ["inside", "own"]);
+        assert_eq!(sessions.len(), 3);
+
+        write("-work-my-app", "own", "renamed");
+        std::fs::remove_file(root.path().join("-work-other/other.jsonl")).unwrap();
+        let (_, sessions) = list();
+        assert_eq!(sessions.len(), 2);
+        assert!(sessions.iter().any(|session| session.title == "renamed"));
     }
 
     #[test]

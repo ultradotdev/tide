@@ -45,7 +45,12 @@ pub(crate) enum AgentRow {
     Provider(CliProvider),
     Session(usize),
     Status(CliProvider),
+    /// Shows more of a provider's sessions; holds how many are hidden.
+    More(CliProvider, usize),
 }
+
+/// How many sessions a provider shows at first, and how many more each time.
+pub(crate) const AGENT_PAGE: usize = 10;
 
 pub(crate) struct AiController {
     pub cli_status: Vec<CliStatus>,
@@ -61,6 +66,10 @@ pub(crate) struct AiController {
     pub agent_row: usize,
     pub agent_scroll: usize,
     pub agent_collapsed: HashSet<String>,
+    /// How many sessions a provider shows once it shows more than [`AGENT_PAGE`].
+    agent_shown: HashMap<CliProvider, usize>,
+    /// The provider and session IDs open in tabs, which show however old they are.
+    agent_open: HashSet<(String, String)>,
     pub agents_visible: bool,
     pub agents_width: u16,
     pub agents_loading: bool,
@@ -87,6 +96,8 @@ impl AiController {
             agent_row: 0,
             agent_scroll: 0,
             agent_collapsed: HashSet::new(),
+            agent_shown: HashMap::new(),
+            agent_open: HashSet::new(),
             agents_visible: false,
             agents_width: 34,
             agents_loading: false,
@@ -182,8 +193,9 @@ impl AiController {
                     }
                 } else {
                     for provider in report.providers {
-                        self.merge_provider(provider, ui);
+                        self.add_report(provider);
                     }
+                    self.rebuild_sessions(ui);
                 }
                 self.agents_error = (!report.errors.is_empty()).then(|| report.errors.join("; "));
                 self.update_picker(ui);
@@ -515,26 +527,108 @@ impl AiController {
     }
 
     pub fn merge_provider(&mut self, report: ProviderDiscovery, ui: &mut Ui<'_>) {
+        if self.add_report(report) {
+            self.rebuild_sessions(ui);
+        }
+    }
+
+    /// Takes in a provider's sessions; false when the report changes nothing.
+    fn add_report(&mut self, report: ProviderDiscovery) -> bool {
+        // Sessions found so far only fill a list that has none yet. They can include some the
+        // complete report drops, which would come and go with every refresh.
+        if report.state == DiscoveryState::Loading
+            && self
+                .agent_reports
+                .get(&report.provider)
+                .is_some_and(|last| last.state == DiscoveryState::Ok)
+        {
+            return false;
+        }
         if report.state == DiscoveryState::Ok {
             self.agent_candidates
                 .retain(|s| s.provider_id != report.provider.id());
         }
         self.agent_candidates.extend(report.sessions.clone());
         ai_cli::normalize_sessions(&mut self.agent_candidates);
-        self.agent_reports.insert(report.provider, report);
-        self.rebuild_sessions(ui);
+        if report.state != DiscoveryState::Loading {
+            self.agent_reports.insert(report.provider, report);
+        }
+        true
+    }
+
+    /// Whether a provider's sessions are still being listed for the first time.
+    pub fn first_listing(&self, provider: CliProvider) -> bool {
+        self.agents_loading && !self.agent_reports.contains_key(&provider)
+    }
+
+    /// Takes the sessions open in tabs, keeping the selected row when that shows or hides one.
+    pub fn set_open_sessions(&mut self, open: HashSet<(String, String)>) {
+        if open != self.agent_open {
+            let selected = self.selected_row();
+            self.agent_open = open;
+            self.select_row(selected);
+        }
+    }
+
+    /// The selected row, with its session's ID, since a refresh can move the row.
+    fn selected_row(&self) -> Option<(AgentRow, CliProvider, Option<String>)> {
+        let row = *self.rows().get(self.agent_row)?;
+        Some(match row {
+            AgentRow::Provider(provider)
+            | AgentRow::Status(provider)
+            | AgentRow::More(provider, _) => (row, provider, None),
+            AgentRow::Session(index) => {
+                let session = &self.agent_sessions[index];
+                (
+                    row,
+                    CliProvider::parse(&session.provider_id)?,
+                    Some(session.session_id.clone()),
+                )
+            }
+        })
+    }
+
+    /// Selects the row [`Self::selected_row`] gave, or its provider when it is gone.
+    fn select_row(&mut self, selected: Option<(AgentRow, CliProvider, Option<String>)>) {
+        if let Some((old, provider, id)) = selected {
+            let rows = self.rows();
+            self.agent_row = rows
+                .iter()
+                .position(|row| match (row, old) {
+                    (AgentRow::Session(index), AgentRow::Session(_)) => {
+                        let session = &self.agent_sessions[*index];
+                        session.provider_id == provider.id()
+                            && Some(&session.session_id) == id.as_ref()
+                    }
+                    (AgentRow::More(p, _), AgentRow::More(..)) => *p == provider,
+                    _ => *row == old,
+                })
+                .or_else(|| {
+                    rows.iter()
+                        .position(|row| *row == AgentRow::Provider(provider))
+                })
+                .unwrap_or(0);
+        }
+        self.sync_selection();
+    }
+
+    /// Shows the next [`AGENT_PAGE`] sessions of a provider. The first of them takes the
+    /// place, and so the selection, of the row that asked.
+    pub fn show_more(&mut self, provider: CliProvider, ui: &mut Ui<'_>) {
+        *ui.focus = Focus::Agents;
+        if let Some(row) = self
+            .rows()
+            .iter()
+            .position(|row| matches!(row, AgentRow::More(p, _) if *p == provider))
+        {
+            self.agent_row = row;
+        }
+        *self.agent_shown.entry(provider).or_insert(AGENT_PAGE) += AGENT_PAGE;
+        self.sync_selection();
     }
 
     pub fn rebuild_sessions(&mut self, ui: &mut Ui<'_>) {
-        let selected = self.rows().get(self.agent_row).and_then(|row| match row {
-            AgentRow::Provider(provider) | AgentRow::Status(provider) => {
-                Some((provider.id().to_owned(), None))
-            }
-            AgentRow::Session(index) => self
-                .agent_sessions
-                .get(*index)
-                .map(|s| (s.provider_id.clone(), Some(s.session_id.clone()))),
-        });
+        let selected = self.selected_row();
         let mut roots = vec![ui.workspace.to_path_buf()];
         if let Some(aliases) = ui
             .settings
@@ -568,21 +662,7 @@ impl AiController {
         ai_cli::normalize_sessions(&mut sessions);
         sort_agent_sessions(&mut sessions);
         self.agent_sessions = sessions;
-        if let Some((provider, id)) = selected {
-            self.agent_row = self
-                .rows()
-                .iter()
-                .position(|row| match row {
-                    AgentRow::Provider(p) | AgentRow::Status(p) => {
-                        id.is_none() && p.id() == provider
-                    }
-                    AgentRow::Session(index) => self.agent_sessions.get(*index).is_some_and(|s| {
-                        s.provider_id == provider && Some(&s.session_id) == id.as_ref()
-                    }),
-                })
-                .unwrap_or(0);
-        }
-        self.sync_selection();
+        self.select_row(selected);
         self.adopt_new_sessions(ui);
         self.update_picker(ui);
     }
@@ -768,10 +848,35 @@ impl AiController {
                 {
                     rows.push(AgentRow::Status(provider));
                 }
-                rows.extend(sessions.into_iter().map(AgentRow::Session));
+                // A search shows every match.
+                let limit = if self.agent_query.is_empty() {
+                    self.agent_shown
+                        .get(&provider)
+                        .copied()
+                        .unwrap_or(AGENT_PAGE)
+                } else {
+                    usize::MAX
+                };
+                let mut hidden = 0;
+                for (position, index) in sessions.into_iter().enumerate() {
+                    if position < limit || self.is_open(&self.agent_sessions[index]) {
+                        rows.push(AgentRow::Session(index));
+                    } else {
+                        hidden += 1;
+                    }
+                }
+                if hidden > 0 {
+                    rows.push(AgentRow::More(provider, hidden));
+                }
             }
         }
         rows
+    }
+
+    fn is_open(&self, session: &CliSession) -> bool {
+        self.agent_open
+            .iter()
+            .any(|(provider, id)| *provider == session.provider_id && *id == session.session_id)
     }
 
     pub fn sync_selection(&mut self) {
@@ -783,6 +888,8 @@ impl AiController {
         *ui.focus = Focus::Agents;
         if !self.agent_collapsed.remove(provider.id()) {
             self.agent_collapsed.insert(provider.id().to_owned());
+            // Opened again, it starts from the newest few.
+            self.agent_shown.remove(&provider);
         }
         self.agent_row = self
             .rows()
@@ -855,14 +962,17 @@ impl AiController {
                     Some(AgentRow::Provider(provider)) => self.toggle_provider(*provider, ui),
                     Some(AgentRow::Session(index)) => self.open_session(*index, ui),
                     Some(AgentRow::Status(provider)) => self.show_status(*provider, ui),
+                    Some(AgentRow::More(provider, _)) => self.show_more(*provider, ui),
                     None => {}
                 }
             }
             KeyCode::Left | KeyCode::Right => {
                 let provider = match rows.get(self.agent_row) {
-                    Some(AgentRow::Provider(provider) | AgentRow::Status(provider)) => {
-                        Some(*provider)
-                    }
+                    Some(
+                        AgentRow::Provider(provider)
+                        | AgentRow::Status(provider)
+                        | AgentRow::More(provider, _),
+                    ) => Some(*provider),
                     Some(AgentRow::Session(index)) => {
                         CliProvider::parse(&self.agent_sessions[*index].provider_id)
                     }
