@@ -1333,6 +1333,18 @@ impl App {
             Constraint::Length(saturating_u16(footer_height)),
         ])
         .areas(inner);
+        let open = self
+            .workbench
+            .tabs()
+            .filter_map(|tab| match tab {
+                Tab::Terminal(terminal) => Some((
+                    terminal.ai_provider.clone()?,
+                    terminal.ai_session_id.clone()?,
+                )),
+                _ => None,
+            })
+            .collect();
+        self.ai.set_open_sessions(open);
         let rows = self.ai.rows();
         self.ai.agent_row = self.ai.agent_row.min(rows.len().saturating_sub(1));
         let height = body.height.max(1) as usize;
@@ -1521,13 +1533,18 @@ impl App {
                     .count();
                 (
                     format!(
-                        " {} {} ({count}){}",
+                        " {} {} ({count}{}){}",
                         if self.ai.agent_collapsed.contains(provider.id()) {
                             "▸"
                         } else {
                             "▾"
                         },
                         provider.display_name(),
+                        if count > 0 && self.ai.first_listing(provider) {
+                            "+"
+                        } else {
+                            ""
+                        },
                         if self
                             .ai
                             .agent_reports
@@ -1567,6 +1584,8 @@ impl App {
                     "No matching sessions".into()
                 } else if !installed {
                     "Not installed".into()
+                } else if self.ai.first_listing(provider) {
+                    "Loading sessions…".into()
                 } else {
                     let other = self
                         .ai
@@ -1598,6 +1617,13 @@ impl App {
                     HitTarget::AgentStatus(provider),
                 );
             }
+            AgentRow::More(provider, hidden) => (
+                format!(
+                    "   Show {} more ({hidden} left)",
+                    hidden.min(crate::controllers::ai::AGENT_PAGE)
+                ),
+                HitTarget::AgentMore(provider),
+            ),
             AgentRow::Session(index) => {
                 let session = &self.ai.agent_sessions[index];
                 (

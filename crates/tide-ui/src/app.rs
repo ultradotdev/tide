@@ -144,6 +144,7 @@ pub enum HitTarget {
     AgentSession(usize),
     AgentSearch,
     AgentStatus(CliProvider),
+    AgentMore(CliProvider),
     EditorContent(PaneId, Rect),
     SqlContent(PaneId, Rect),
     DiffContent(PaneId, Rect),

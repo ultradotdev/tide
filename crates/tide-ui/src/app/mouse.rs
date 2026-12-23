@@ -439,6 +439,7 @@ impl App {
                 self.focus = Focus::Agents;
                 self.ai.agent_search = true;
             }
+            HitTarget::AgentMore(provider) => self.with_ai(|ai, ui| ai.show_more(provider, ui)),
             HitTarget::AgentStatus(provider) => self.with_ai(|ai, ui| ai.show_status(provider, ui)),
             HitTarget::DiffContent(pane, rect) => {
                 self.click_diff(pane, rect, mouse);
@@ -707,6 +708,7 @@ impl App {
                 | HitTarget::AgentProvider(_)
                 | HitTarget::AgentSession(_)
                 | HitTarget::AgentStatus(_)
+                | HitTarget::AgentMore(_)
                 | HitTarget::AgentSearch,
             ) => {
                 let count = self.ai.rows().len();

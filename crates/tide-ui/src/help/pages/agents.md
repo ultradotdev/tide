@@ -17,12 +17,12 @@ The session opens as a tab in the focused pane. With `ai.autoStartCli` ({{settin
 
 ## Find and resume sessions
 
-{{key:agents.openSession}} opens a picker of every agent's sessions for this workspace. The Agents sidebar ({{key:agents.togglePanel}}) groups the same sessions by agent and refreshes them in the background while it is visible. If one agent fails to list its sessions, the others still load and the failure shows under that agent.
+{{key:agents.openSession}} opens a picker of every agent's sessions for this workspace. The Agents sidebar ({{key:agents.togglePanel}}) groups the same sessions by agent and refreshes them in the background while it is visible. Each agent shows its 10 newest sessions, plus any that are open in a tab; **Show more** at the end of its list adds 10 at a time, and collapsing the agent goes back to 10. A search covers all of them. The newest sessions appear first while Tide lists the rest, and a `+` after an agent's count means more are on the way. If one agent fails to list its sessions, the others still load and the failure shows under that agent.
 
 | In the Agents sidebar | Press |
 | --- | --- |
 | Move | Up and Down, `j` and `k`, Home, End, PageUp, PageDown |
-| Open the session, or expand an agent | Enter, `o` or Space |
+| Open the session, expand an agent, or show more | Enter, `o` or Space |
 | Collapse or expand an agent | Left, Right |
 | Search titles, session IDs and models | `/` |
 | New session | `n` |

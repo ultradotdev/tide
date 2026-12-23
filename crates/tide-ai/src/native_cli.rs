@@ -16,6 +16,10 @@ const MAX_FRAME: usize = 16 * 1024 * 1024;
 /// The most a `codex app-server` may send in all, across every page.
 const MAX_OUTPUT: usize = 64 * 1024 * 1024;
 
+/// How long reading Codex's index may take before Tide stops and lists the threads in full.
+/// It takes about 20 ms for 350 threads.
+const INDEX_BUDGET: Duration = Duration::from_millis(500);
+
 /// How long a `codex app-server` has to start and answer every request of one client.
 /// Listing pages through every thread (about 2 s per 100 on a laptop, more on a busy
 /// one), and a cold start can stall for seconds, so this is well above a quick reply.
@@ -242,58 +246,45 @@ impl CodexClient {
         }
     }
 
-    pub fn sessions(&mut self, _workspace: &Path) -> Result<Vec<CliSession>, String> {
+    /// Lists every thread, newest first. Codex checks each thread's file for this, which takes
+    /// seconds for a long history, so `progress` first gets what Codex's index holds, then each
+    /// checked page as it arrives. The index can hold threads the check drops.
+    pub fn sessions(
+        &mut self,
+        progress: &dyn Fn(Vec<CliSession>),
+    ) -> Result<Vec<CliSession>, String> {
+        // Only a preview, so a failure here doesn't matter: the checked listing follows.
+        let _ = self.list_threads(true, progress);
+        self.list_threads(false, progress)
+    }
+
+    fn list_threads(
+        &mut self,
+        index_only: bool,
+        progress: &dyn Fn(Vec<CliSession>),
+    ) -> Result<Vec<CliSession>, String> {
+        let started = Instant::now();
         let mut sessions = Vec::new();
         let mut cursor = Value::Null;
         let mut visited = std::collections::HashSet::new();
         for _ in 0..20 {
             let result = self.request(
                 "thread/list",
-                json!({"cursor":cursor,"limit":100,"sortKey":"updated_at","sortDirection":"desc"}),
+                json!({"cursor":cursor,"limit":100,"sortKey":"updated_at","sortDirection":"desc","useStateDbOnly":index_only}),
             )?;
             let rows = result
                 .get("data")
                 .and_then(Value::as_array)
                 .ok_or("Codex returned an unsupported thread list")?;
-            for row in rows.iter().take(100) {
-                let Some(id) = row
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .filter(|id| safe_session_id(id))
-                else {
-                    continue;
-                };
-                let text = |key: &str| {
-                    row.get(key)
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned)
-                };
-                sessions.push(CliSession {
-                    provider_id: CliProvider::Codex.id().into(),
-                    session_id: id.into(),
-                    title: text("name")
-                        .or_else(|| text("preview"))
-                        .unwrap_or_else(|| format!("Codex session {}", &id[..id.len().min(8)]))
-                        .chars()
-                        .take(256)
-                        .collect(),
-                    cwd: text("cwd"),
-                    model: text("model").or_else(|| text("modelProvider")),
-                    updated_at: row
-                        .get("updatedAt")
-                        .and_then(Value::as_i64)
-                        .and_then(|time| {
-                            epoch_millis_to_rfc3339(if time < 10_000_000_000 {
-                                time.saturating_mul(1000)
-                            } else {
-                                time
-                            })
-                        }),
-                });
-            }
+            let page = codex_sessions(rows);
+            progress(page.clone());
+            sessions.extend(page);
             cursor = result.get("nextCursor").cloned().unwrap_or(Value::Null);
-            if cursor.is_null() || cursor.as_str() == Some("") {
+            // A Codex without the index option checks every file here too; one page will do.
+            if cursor.is_null()
+                || cursor.as_str() == Some("")
+                || index_only && started.elapsed() > INDEX_BUDGET
+            {
                 return Ok(sessions);
             }
             if !visited.insert(cursor.to_string()) {
@@ -302,6 +293,47 @@ impl CodexClient {
         }
         Err("Codex session catalog exceeds 20 pages".into())
     }
+}
+
+/// The sessions in one `thread/list` page.
+fn codex_sessions(rows: &[Value]) -> Vec<CliSession> {
+    rows.iter()
+        .take(100)
+        .filter_map(|row| {
+            let id = row
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| safe_session_id(id))?;
+            let text = |key: &str| {
+                row.get(key)
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            };
+            Some(CliSession {
+                provider_id: CliProvider::Codex.id().into(),
+                session_id: id.into(),
+                title: text("name")
+                    .or_else(|| text("preview"))
+                    .unwrap_or_else(|| format!("Codex session {}", &id[..id.len().min(8)]))
+                    .chars()
+                    .take(256)
+                    .collect(),
+                cwd: text("cwd"),
+                model: text("model").or_else(|| text("modelProvider")),
+                updated_at: row
+                    .get("updatedAt")
+                    .and_then(Value::as_i64)
+                    .and_then(|time| {
+                        epoch_millis_to_rfc3339(if time < 10_000_000_000 {
+                            time.saturating_mul(1000)
+                        } else {
+                            time
+                        })
+                    }),
+            })
+        })
+        .collect()
 }
 
 /// Temporary authenticated loopback server used only for supported native actions.
@@ -595,8 +627,30 @@ for line in sys.stdin:
         std::fs::write(&executable, script).unwrap();
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
         let mut client = CodexClient::start(&executable, &workspace).unwrap();
-        let sessions = client.sessions(&workspace).unwrap();
+        let shown = std::cell::RefCell::new(Vec::new());
+        let sessions = client
+            .sessions(&|page| {
+                shown.borrow_mut().push(
+                    page.into_iter()
+                        .map(|session| session.session_id)
+                        .collect::<Vec<_>>(),
+                );
+            })
+            .unwrap();
         assert_eq!(sessions.len(), 2);
+        // Both pages of the index, then both checked pages.
+        assert_eq!(
+            shown.into_inner(),
+            [["native-1"], ["native-2"], ["native-1"], ["native-2"]]
+        );
+        let index_only = std::fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|call| call["method"] == "thread/list")
+            .map(|call| call["params"]["useStateDbOnly"].clone())
+            .collect::<Vec<_>>();
+        assert_eq!(index_only, [true, true, false, false]);
         assert!(sessions.iter().all(|session| session.cwd.as_deref()
             == Some(workspace.to_str().unwrap())
             && session.model.as_deref() == Some("native-model")));
@@ -638,12 +692,7 @@ for line in sys.stdin:
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
         let start = Instant::now();
         let mut client = CodexClient::start(&executable, root.path()).unwrap();
-        assert!(
-            client
-                .sessions(root.path())
-                .unwrap_err()
-                .contains("repeated")
-        );
+        assert!(client.sessions(&|_| {}).unwrap_err().contains("repeated"));
         drop(client);
         std::fs::write(
             &executable,
@@ -677,7 +726,7 @@ for line in sys.stdin:
         std::fs::write(&executable, script).unwrap();
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
         let mut client = CodexClient::start(&executable, root.path()).unwrap();
-        let sessions = client.sessions(root.path()).unwrap();
+        let sessions = client.sessions(&|_| {}).unwrap();
         assert_eq!(sessions.len(), 100);
         assert_eq!(sessions[0].title.chars().count(), 256);
     }
