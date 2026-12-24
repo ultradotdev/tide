@@ -345,6 +345,51 @@ fn regions_without_focus_recede() {
     }
 }
 
+/// Each severity is underlined in its own color, receding with the pane, and the active
+/// tab's underline is never taken for a diagnostic (which would draw it curly).
+#[test]
+fn diagnostics_are_underlined_by_severity_and_focus() {
+    let (_home, mut app) = test_app();
+    for theme in ["ultra-vivid", "ultra-broadcast"] {
+        app.apply_theme(&app.themes.get(theme).cloned().unwrap());
+        app.new_file();
+        let editor = app.workbench.active_editor_mut().unwrap();
+        editor.insert_text("aa bb cc dd");
+        editor.set_diagnostic_ranges(
+            (1..=4)
+                .map(|severity| {
+                    let start = usize::from(severity - 1) * 3;
+                    let range =
+                        tide_core::Range::new(Position::new(0, start), Position::new(0, start + 2));
+                    (range, severity)
+                })
+                .collect(),
+        );
+        for focus in [Focus::Main, Focus::Sidebar] {
+            app.focus = focus;
+            drawn(&mut app, 120, 30);
+            let palette = app.regions.pane(focus == Focus::Main);
+            let found = app
+                .layout
+                .curly_cells
+                .iter()
+                .map(|(_, _, cell)| (cell.symbol(), cell.underline_color))
+                .collect::<Vec<_>>();
+            let expected = [
+                ("a", palette.error),
+                ("b", palette.warning),
+                ("c", palette.info),
+                ("d", palette.hint),
+            ];
+            assert_eq!(
+                found,
+                expected.iter().flat_map(|c| [*c, *c]).collect::<Vec<_>>(),
+                "{theme} {focus:?}"
+            );
+        }
+    }
+}
+
 /// A theme without region colors keeps its panes the same, whatever has focus.
 #[test]
 fn a_theme_without_region_colors_ignores_focus_in_content() {
