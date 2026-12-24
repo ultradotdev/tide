@@ -6,7 +6,7 @@
     "endorsement": "Tide by Ultra.dev",
     "publisher": "Ultra.dev",
     "binary": "tide",
-    "version": "0.14.3",
+    "version": "0.14.4",
     "prerelease": false,
     "repository": "https://github.com/ultradotdev/tide",
     "homepage": "https://ultra.dev/tide",
@@ -45,7 +45,7 @@
   "artifacts": [
     {
       "id": "darwin-arm64",
-      "filename": "tide-v0.14.3-darwin-arm64.zip",
+      "filename": "tide-v0.14.4-darwin-arm64.zip",
       "platform": "darwin",
       "architecture": "arm64",
       "status": "published",
@@ -64,7 +64,7 @@
     },
     {
       "id": "darwin-x64",
-      "filename": "tide-v0.14.3-darwin-x64.zip",
+      "filename": "tide-v0.14.4-darwin-x64.zip",
       "platform": "darwin",
       "architecture": "x64",
       "status": "published",
@@ -83,7 +83,7 @@
     },
     {
       "id": "linux-arm64",
-      "filename": "tide-v0.14.3-linux-arm64.tar.gz",
+      "filename": "tide-v0.14.4-linux-arm64.tar.gz",
       "platform": "linux",
       "architecture": "arm64",
       "status": "published",
@@ -103,7 +103,7 @@
     },
     {
       "id": "linux-x64",
-      "filename": "tide-v0.14.3-linux-x64.tar.gz",
+      "filename": "tide-v0.14.4-linux-x64.tar.gz",
       "platform": "linux",
       "architecture": "x64",
       "status": "published",
@@ -267,8 +267,8 @@
     "screenshots": []
   },
   "source": {
-    "contentHash": "871bd1e144c1f0ec5125dacbb875d1902f14a6d74519e4f4da100e9f2950a8c2",
-    "lastVerifiedGitFingerprint": "420d81b0669b5ae44086e4eea5626235371e56a0",
+    "contentHash": "d4bc7beff3900e5381117479a29f71ff7e0216a5f8eead167d309b1692baddb5",
+    "lastVerifiedGitFingerprint": "4a47b4ac2e5edb85cc5b0bd97f234923b074217f",
     "inputFiles": [
       "config/product.json",
       "config/release.json",
@@ -290,7 +290,7 @@
       "Cargo.toml",
       "Cargo.lock",
       "docs/troubleshooting.md",
-      "docs/v0.14.3.md",
+      "docs/v0.14.4.md",
       "install.sh",
       "uninstall.sh"
     ]

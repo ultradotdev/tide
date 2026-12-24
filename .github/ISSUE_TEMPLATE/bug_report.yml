@@ -18,7 +18,7 @@ body:
     attributes:
       label: Tide version
       description: The output of `tide --version`.
-      placeholder: tide 0.14.3
+      placeholder: tide 0.14.4
     validations:
       required: true
   - type: dropdown
