@@ -140,10 +140,10 @@ impl App {
         frame: &mut Frame,
         owner: ScrollOwner,
         area: Rect,
+        mut palette: Palette,
         out: &mut Painted,
     ) {
         let (total, visible, top) = self.scroll_metrics(owner, area);
-        let mut palette = self.palette;
         palette.background = palette.sidebar;
         if let Some(bar) = crate::scrollbar::paint(frame, area, total, visible, top, palette) {
             out.hits.push((bar, HitTarget::ScrollBar(owner, bar)));

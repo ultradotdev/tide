@@ -1507,8 +1507,8 @@ impl EditorState {
                 continue;
             }
             let raw = self.document.line(line_index).unwrap_or_default();
-            let highlighted = syntax
-                .document_line(self.document.syntax_id(), self.revision(), line_index)
+            let highlighted = self
+                .syntax_line(syntax, palette, line_index)
                 .unwrap_or_else(|| {
                     vec![HighlightSpan {
                         text: raw.clone(),
@@ -1812,6 +1812,20 @@ impl EditorState {
         lines.dedup();
         lines
     }
+    /// A line's highlighted spans, in the theme's unfocused colors where `palette` recedes.
+    fn syntax_line(
+        &self,
+        syntax: &SyntaxHighlighter,
+        palette: Palette,
+        line: usize,
+    ) -> Option<Vec<HighlightSpan>> {
+        let mut spans = syntax.document_line(self.document.syntax_id(), self.revision(), line)?;
+        if palette.recedes {
+            syntax.unfocus(&mut spans);
+        }
+        Some(spans)
+    }
+
     fn render_minimap(
         &self,
         frame: &mut Frame,
@@ -1839,7 +1853,7 @@ impl EditorState {
             let mut density = vec![0usize; width];
             let mut colors = vec![None; width];
             for line in source..end {
-                let cached = syntax.document_line(self.document.syntax_id(), self.revision(), line);
+                let cached = self.syntax_line(syntax, palette, line);
                 let spans = cached.unwrap_or_else(|| {
                     vec![HighlightSpan {
                         text: self.document.with(|d| d.line_prefix(line, 384)),
@@ -2048,18 +2062,16 @@ impl EditorState {
                     },
                     Style::default().fg(palette.description),
                 ));
-                let highlighted = syntax
-                    .document_line(self.document.syntax_id(), self.revision(), *line)
-                    .unwrap_or_else(|| {
-                        vec![HighlightSpan {
-                            text: self.document.line(*line).unwrap_or_default(),
-                            fg: None,
-                            bg: None,
-                            bold: false,
-                            italic: false,
-                            underline: false,
-                        }]
-                    });
+                let highlighted = self.syntax_line(syntax, palette, *line).unwrap_or_else(|| {
+                    vec![HighlightSpan {
+                        text: self.document.line(*line).unwrap_or_default(),
+                        fg: None,
+                        bg: None,
+                        bold: false,
+                        italic: false,
+                        underline: false,
+                    }]
+                });
                 // Every visual row of the cursor line gets the current-line
                 // background, as in the unwrapped renderer.
                 let line_style = if *line == cursor.line {
@@ -2683,10 +2695,11 @@ impl EditorState {
                         range,
                         Style::default()
                             .add_modifier(Modifier::UNDERLINED)
-                            .underline_color(if *severity == 1 {
-                                palette.error
-                            } else {
-                                palette.warning
+                            .underline_color(match *severity {
+                                1 => palette.error,
+                                2 => palette.warning,
+                                3 => palette.info,
+                                _ => palette.hint,
                             }),
                     );
                 }

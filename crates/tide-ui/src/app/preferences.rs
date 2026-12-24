@@ -50,8 +50,7 @@ impl App {
                     return SettingEffect::Rejected(format!("there is no theme named “{id}”"));
                 };
                 self.themes.select(id);
-                self.palette = Palette::from_theme(&theme);
-                self.syntax.set_theme(&theme);
+                self.apply_theme(&theme);
             }
             "tui.sidebar.width" => self.sidebar_width = self.setting_cells(key, 36),
             "tui.sidebar.visible" => self.sidebar_visible = self.setting_bool(key, true),
@@ -145,8 +144,7 @@ impl App {
         let found = themes.select(&selected);
         self.themes = themes;
         let theme = self.themes.selected().clone();
-        self.palette = Palette::from_theme(&theme);
-        self.syntax.set_theme(&theme);
+        self.apply_theme(&theme);
         if !problems.is_empty() {
             self.show_config_problems(&problems);
         } else if found {
@@ -361,9 +359,15 @@ impl App {
         self.config_stamps = config_stamps(&self.paths);
         self.themes.select(id);
         self.settings = next;
-        self.palette = Palette::from_theme(&theme);
-        self.syntax.set_theme(&theme);
+        self.apply_theme(&theme);
         self.set_status(format!("Theme: {}", theme.name));
+    }
+
+    /// Draws the workbench and its code in `theme`.
+    pub(super) fn apply_theme(&mut self, theme: &tide_config::Theme) {
+        self.palette = Palette::from_theme(theme);
+        self.regions = crate::palette::RegionPalettes::from_theme(theme);
+        self.syntax.set_theme(theme);
     }
 
     /// The enabled `files.exclude` globs.

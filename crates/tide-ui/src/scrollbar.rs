@@ -36,21 +36,18 @@ pub fn paint(
     let bar = Rect::new(area.right() - 1, area.y, 1, area.height);
     let (start, size) = thumb(bar.height as usize, total, visible, top);
     for cell_row in 0..bar.height {
-        let row = usize::from(cell_row);
+        let on_thumb = (start..start + size).contains(&usize::from(cell_row));
+        let (symbol, color) = if on_thumb {
+            ("█", palette.scrollbar_thumb)
+        } else {
+            ("│", palette.border)
+        };
         frame.buffer_mut()[(bar.x, bar.y + cell_row)]
-            .set_symbol(if (start..start + size).contains(&row) {
-                "█"
-            } else {
-                "│"
-            })
+            .set_symbol(symbol)
             .set_style(
                 Style::default()
-                    .fg(if (start..start + size).contains(&row) {
-                        palette.description
-                    } else {
-                        palette.border
-                    })
-                    .bg(palette.background),
+                    .fg(color)
+                    .bg(palette.scrollbar_track.unwrap_or(palette.background)),
             );
     }
     Some(bar)
