@@ -52,6 +52,13 @@ pub struct ThemeSource {
     pub colors: BTreeMap<String, String>,
     #[serde(default, rename = "tokenColors")]
     pub token_colors: Vec<TokenColor>,
+    /// Colors that replace `colors` in one region and focus state, by region name:
+    /// `pane`, `pane.unfocused`, `sidebar` and `sidebar.unfocused`.
+    #[serde(default, rename = "regionColors")]
+    pub region_colors: BTreeMap<String, BTreeMap<String, String>>,
+    /// `tokenColors` as drawn in a pane without focus, rule for rule.
+    #[serde(default, rename = "unfocusedTokenColors")]
+    pub unfocused_token_colors: Vec<TokenColor>,
 }
 
 /// A resolved theme with its catalog id.
@@ -62,6 +69,8 @@ pub struct Theme {
     pub theme_type: String,
     pub colors: BTreeMap<String, String>,
     pub token_colors: Vec<TokenColor>,
+    pub region_colors: BTreeMap<String, BTreeMap<String, String>>,
+    pub unfocused_token_colors: Vec<TokenColor>,
 }
 
 impl Theme {
@@ -73,6 +82,8 @@ impl Theme {
             theme_type: source.theme_type,
             colors: source.colors,
             token_colors: source.token_colors,
+            region_colors: source.region_colors,
+            unfocused_token_colors: source.unfocused_token_colors,
         }
     }
 
@@ -234,7 +245,15 @@ impl ThemeCatalog {
                     "Invalid theme type"
                 );
                 anyhow::ensure!(
-                    source.colors.len() <= 2000 && source.token_colors.len() <= 2000,
+                    source.colors.len() <= 2000
+                        && source.token_colors.len() <= 2000
+                        && source.unfocused_token_colors.len() <= 2000
+                        && source
+                            .region_colors
+                            .values()
+                            .map(BTreeMap::len)
+                            .sum::<usize>()
+                            <= 2000,
                     "Too many theme rules"
                 );
                 Ok(source)

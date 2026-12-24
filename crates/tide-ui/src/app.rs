@@ -42,7 +42,7 @@ use crate::modal::{
     self, CloseScope, ConfirmAction, Modal, ModalItem, ModalKind, ModalOutcome, PromptAction,
     Submitted, command_items, file_items,
 };
-use crate::palette::Palette;
+use crate::palette::{Palette, RegionPalettes};
 use crate::session_store::SessionStore;
 use crate::sql_tab::SqlTab;
 use crate::terminal_tab::{SpawnSpec, TerminalMouse, TerminalTab};
@@ -402,6 +402,7 @@ pub struct App {
     pub themes: ThemeCatalog,
     pub commands: BTreeMap<String, CommandInfo>,
     pub palette: Palette,
+    pub(crate) regions: RegionPalettes,
     pub workbench: Workbench,
     documents: DocumentRegistry,
     pub file_tree: FileTreeState,
@@ -542,6 +543,7 @@ impl App {
             "Reveal in Finder".clone_into(&mut reveal.label);
         }
         let palette = Palette::from_theme(themes.selected());
+        let regions = RegionPalettes::from_theme(themes.selected());
         let syntax = SyntaxHighlighter::new(themes.selected());
         let file_tree = FileTreeState::new(&config.workspace);
         let session_store = SessionStore::new(paths.clone(), config.workspace.clone());
@@ -573,6 +575,7 @@ impl App {
             themes,
             commands,
             palette,
+            regions,
             workbench: Workbench::new(),
             documents: DocumentRegistry::default(),
             file_tree,

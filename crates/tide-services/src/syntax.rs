@@ -26,6 +26,8 @@ pub struct SyntaxHighlighter {
     theme: Arc<Theme>,
     documents: crate::syntax_document::DocumentHighlighter,
     lines: Mutex<LineCache>,
+    /// Each syntax color and what it becomes in a pane without focus.
+    unfocused: HashMap<String, String>,
 }
 
 #[derive(Default)]
@@ -72,6 +74,7 @@ impl SyntaxHighlighter {
             theme: Arc::new(syntect_theme_from_tide(theme)),
             documents: Default::default(),
             lines: Mutex::default(),
+            unfocused: unfocused_colors(theme),
         }
     }
 
@@ -106,8 +109,19 @@ impl SyntaxHighlighter {
     }
     pub fn set_theme(&mut self, theme: &TideTheme) {
         self.theme = Arc::new(syntect_theme_from_tide(theme));
+        self.unfocused = unfocused_colors(theme);
         self.documents.reset();
         *self.lines.get_mut().unwrap() = LineCache::default();
+    }
+
+    /// Recolors highlighted spans as the theme draws them in a pane without focus. A
+    /// color the theme gives no unfocused counterpart stays as it is.
+    pub fn unfocus(&self, spans: &mut [HighlightSpan]) {
+        for span in spans {
+            if let Some(color) = span.fg.as_ref().and_then(|fg| self.unfocused.get(fg)) {
+                span.fg = Some(color.clone());
+            }
+        }
     }
 
     #[must_use]
@@ -177,6 +191,39 @@ pub(crate) fn convert_span((style, text): (syntect::highlighting::Style, &str)) 
         italic: style.font_style.contains(FontStyle::ITALIC),
         underline: style.font_style.contains(FontStyle::UNDERLINE),
     }
+}
+
+/// The unfocused counterpart of each syntax color, from the theme's paired rules and
+/// text colors.
+fn unfocused_colors(theme: &TideTheme) -> HashMap<String, String> {
+    let text = theme.color("editor.foreground").zip(
+        theme
+            .region_colors
+            .get("pane.unfocused")
+            .and_then(|colors| colors.get("editor.foreground"))
+            .map(String::as_str),
+    );
+    let rules = theme
+        .token_colors
+        .iter()
+        .zip(&theme.unfocused_token_colors)
+        .filter(|(focused, unfocused)| focused.scope == unfocused.scope)
+        .filter_map(|(focused, unfocused)| {
+            focused
+                .settings
+                .foreground
+                .as_deref()
+                .zip(unfocused.settings.foreground.as_deref())
+        });
+    text.into_iter()
+        .chain(rules)
+        .filter_map(|(focused, unfocused)| {
+            Some((
+                color_hex(parse_hex(focused)?),
+                color_hex(parse_hex(unfocused)?),
+            ))
+        })
+        .collect()
 }
 
 pub(crate) fn plain_span(text: &str) -> Vec<HighlightSpan> {
@@ -287,6 +334,26 @@ fn color_hex(color: Color) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn unfocused_code_takes_the_paired_rule_colors() {
+        let themes = tide_config::builtin::themes();
+        let theme = themes.get("ultra-vivid").unwrap();
+        let syntax = super::SyntaxHighlighter::new(theme);
+        let focused = syntax.highlight_line("let x = \"a\"; // note", "rs");
+        let mut unfocused = focused.clone();
+        syntax.unfocus(&mut unfocused);
+        for (before, after) in focused.iter().zip(&unfocused) {
+            assert_eq!(before.text, after.text);
+            assert_ne!(before.fg, after.fg, "{:?} keeps its color", before.text);
+        }
+        // A theme without unfocused rules leaves its code alone.
+        let syntax = super::SyntaxHighlighter::new(themes.get("nord").unwrap());
+        let focused = syntax.highlight_line("let x = 1;", "rs");
+        let mut unfocused = focused.clone();
+        syntax.unfocus(&mut unfocused);
+        assert_eq!(focused, unfocused);
+    }
+
     #[test]
     fn document_worker_preserves_multiline_state_invalidates_edits_and_changes_theme() {
         let themes = tide_config::builtin::themes();

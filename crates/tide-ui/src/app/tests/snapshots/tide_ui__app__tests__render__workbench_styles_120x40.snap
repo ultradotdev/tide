@@ -2,8 +2,8 @@
 source: crates/tide-ui/src/app/tests/render.rs
 expression: summary
 ---
-explorer header: "E" fg=Rgb(239, 241, 255) bg=Rgb(41, 39, 67) BOLD
-sidebar body: " " fg=Reset bg=Rgb(11, 12, 24) NONE
-active tab: "m" fg=Rgb(173, 140, 255) bg=Rgb(20, 22, 37) BOLD
+explorer header: "E" fg=Rgb(136, 138, 156) bg=Rgb(20, 22, 37) BOLD
+sidebar body: " " fg=Reset bg=Rgb(6, 7, 20) NONE
+active tab: "m" fg=Rgb(239, 241, 255) bg=Rgb(20, 22, 37) BOLD | UNDERLINED
 line number: "1" fg=Rgb(137, 139, 156) bg=Rgb(11, 12, 24) NONE
 status bar: ">" fg=Rgb(180, 182, 200) bg=Rgb(29, 31, 47) NONE

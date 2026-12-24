@@ -192,7 +192,7 @@ impl App {
         pane: PaneId,
         out: &mut Painted,
     ) {
-        let palette = self.palette;
+        let palette = self.pane_palette(pane);
         let area = Rect {
             x: area.x.saturating_add(2).min(area.right()),
             y: area.y.saturating_add(1).min(area.bottom()),

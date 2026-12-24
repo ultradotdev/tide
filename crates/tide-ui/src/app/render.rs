@@ -122,10 +122,16 @@ impl App {
         if let Some(sidebar) = layout.sidebar {
             self.render_sidebar(frame, sidebar, layout, &mut out);
         }
+        let focused_pane = layout.main_items.iter().find_map(|item| match item {
+            MainItem::Pane(pane) if self.pane_focused(pane.id) => Some(pane.area),
+            _ => None,
+        });
         for item in &layout.main_items {
             match item {
                 MainItem::Pane(pane) => self.render_pane(frame, pane, &mut out),
-                MainItem::Divider(divider) => self.render_divider(frame, divider, &mut out),
+                MainItem::Divider(divider) => {
+                    self.render_divider(frame, divider, focused_pane, &mut out);
+                }
             }
         }
         if let (Some(agents), Some(parts)) = (layout.agents, &layout.agents_parts) {
@@ -135,11 +141,26 @@ impl App {
             self.render_dock(frame, dock, &mut out);
         }
         for (rect, label, command) in self.region_controls(layout) {
+            // A control takes the colors of the tab strip it sits on.
+            let palette = if layout.dock.is_some_and(|dock| dock.intersects(rect)) {
+                self.regions.pane(self.focus == Focus::Dock)
+            } else {
+                layout
+                    .main_items
+                    .iter()
+                    .find_map(|item| match item {
+                        MainItem::Pane(pane) if pane.area.intersects(rect) => {
+                            Some(self.pane_palette(pane.id))
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or(self.palette)
+            };
             frame.render_widget(
                 Paragraph::new(format!(" {label} ")).style(
                     Style::default()
-                        .fg(self.palette.foreground)
-                        .bg(self.palette.tab_inactive),
+                        .fg(palette.foreground)
+                        .bg(palette.tab_inactive),
                 ),
                 rect,
             );
@@ -155,8 +176,9 @@ impl App {
         if self.curly_underlines_enabled() {
             out.curly_cells = crate::display::diagnostic_underlines(
                 frame.buffer_mut(),
-                self.palette.error,
-                self.palette.warning,
+                &[self.regions.pane, self.regions.pane_unfocused]
+                    .map(|p| [p.error, p.warning, p.info, p.hint])
+                    .concat(),
             );
         }
         out
@@ -166,15 +188,33 @@ impl App {
         self.setting_bool("editor.diagnostics.curlyUnderline", true)
     }
 
+    fn pane_focused(&self, id: PaneId) -> bool {
+        self.focus == Focus::Main && self.workbench.focused() == id
+    }
+
+    /// The colors of a main pane, which recede while anything else has focus.
+    pub(super) fn pane_palette(&self, id: PaneId) -> Palette {
+        self.regions.pane(self.pane_focused(id))
+    }
+
+    fn sidebar_palette(&self) -> Palette {
+        self.regions.sidebar(self.focus == Focus::Sidebar)
+    }
+
+    fn agents_palette(&self) -> Palette {
+        self.regions.sidebar(self.focus == Focus::Agents)
+    }
+
     fn sidebar_block(&self) -> Block<'static> {
+        let palette = self.sidebar_palette();
         Block::default()
             .borders(if self.sidebar_left {
                 Borders::RIGHT
             } else {
                 Borders::LEFT
             })
-            .border_style(Style::default().fg(self.palette.border))
-            .style(Style::default().bg(self.palette.sidebar))
+            .border_style(Style::default().fg(palette.divider))
+            .style(Style::default().bg(palette.sidebar))
     }
 
     fn layout_sidebar(&mut self, area: Rect, layout: &mut LayoutState) {
@@ -228,6 +268,7 @@ impl App {
         out: &mut Painted,
     ) {
         out.hits.push((area, HitTarget::Sidebar));
+        let palette = self.sidebar_palette();
         let border = self.sidebar_block();
         let inner = border.inner(area);
         frame.render_widget(border, area);
@@ -250,13 +291,16 @@ impl App {
         for section in &layout.sections {
             let header_style = if section.focused {
                 Style::default()
-                    .fg(self.palette.section_focused_fg)
-                    .bg(self.palette.section_focused_bg)
+                    .fg(palette.section_focused_fg)
+                    .bg(palette.section_focused_bg)
                     .add_modifier(Modifier::BOLD)
             } else {
                 Style::default()
-                    .fg(self.palette.section_fg)
-                    .bg(self.palette.section_bg)
+                    .fg(palette
+                        .section_collapsed_fg
+                        .filter(|_| !section.expanded)
+                        .unwrap_or(palette.section_fg))
+                    .bg(palette.section_bg)
             };
             let status = self
                 .accordion
@@ -290,24 +334,19 @@ impl App {
             match section.id {
                 SectionId::Explorer => {
                     self.file_tree
-                        .render_content(frame, section.content, self.palette, focused)
+                        .render_content(frame, section.content, palette, focused)
                 }
                 SectionId::SourceControl => {
                     self.git
-                        .render_source_control(frame, section.content, self.palette, focused);
+                        .render_source_control(frame, section.content, palette, focused);
                 }
                 SectionId::Outline => self.render_outline(frame, section.content, focused),
                 SectionId::Timeline => {
                     let selected = self.focus == Focus::Sidebar
                         && self.accordion.content_focus
                         && self.accordion.focused_section() == SectionId::Timeline;
-                    self.git.render_timeline(
-                        frame,
-                        section.content,
-                        self.palette,
-                        focused,
-                        selected,
-                    );
+                    self.git
+                        .render_timeline(frame, section.content, palette, focused, selected);
                 }
             }
             let mut scroll_area = section.content;
@@ -323,7 +362,13 @@ impl App {
                 }
                 SectionId::Outline => {}
             }
-            self.register_scrollbar(frame, ScrollOwner::Section(section.id), scroll_area, out);
+            self.register_scrollbar(
+                frame,
+                ScrollOwner::Section(section.id),
+                scroll_area,
+                palette,
+                out,
+            );
         }
     }
 
@@ -409,12 +454,13 @@ impl App {
     }
 
     fn render_outline(&self, frame: &mut Frame, area: Rect, focused: bool) {
+        let palette = self.sidebar_palette();
         let items = self.outline_for_active();
         let raw = self.outline_raw();
         let lines = if items.is_empty() {
             vec![Line::from(Span::styled(
                 " No symbols",
-                Style::default().fg(self.palette.description),
+                Style::default().fg(palette.description),
             ))]
         } else {
             let content_selected = self.focus == Focus::Sidebar
@@ -449,23 +495,23 @@ impl App {
                         ),
                         Style::default()
                             .fg(if selected {
-                                self.palette.selection_fg
+                                palette.selection_fg
                             } else if focused {
-                                self.palette.foreground
+                                palette.foreground
                             } else {
-                                self.palette.muted
+                                palette.muted
                             })
                             .bg(if selected {
-                                self.palette.selection_bg
+                                palette.selection_bg
                             } else {
-                                self.palette.sidebar
+                                palette.sidebar
                             }),
                     ))
                 })
                 .collect()
         };
         frame.render_widget(
-            Paragraph::new(lines).style(Style::default().bg(self.palette.sidebar)),
+            Paragraph::new(lines).style(Style::default().bg(palette.sidebar)),
             area,
         );
     }
@@ -547,17 +593,35 @@ impl App {
         }
     }
 
-    fn render_divider(&self, frame: &mut Frame, divider: &Divider, out: &mut Painted) {
+    fn render_divider(
+        &self,
+        frame: &mut Frame,
+        divider: &Divider,
+        focused_pane: Option<Rect>,
+        out: &mut Painted,
+    ) {
         let rect = divider.rect;
-        frame.render_widget(
-            Paragraph::new(if divider.axis == SplitDirection::Vertical {
-                "│\n".repeat(rect.height as usize)
+        let vertical = divider.axis == SplitDirection::Vertical;
+        let rest = self.regions.pane_unfocused;
+        for position in rect.positions() {
+            let (x, y) = (position.x, position.y);
+            // The stretch along the focused pane takes that pane's edge color.
+            let edges_focused = focused_pane.is_some_and(|pane| {
+                if vertical {
+                    (x == pane.right() || x + 1 == pane.x) && (pane.y..pane.bottom()).contains(&y)
+                } else {
+                    (y == pane.bottom() || y + 1 == pane.y) && (pane.x..pane.right()).contains(&x)
+                }
+            });
+            let color = if edges_focused {
+                self.regions.pane.divider
             } else {
-                "─".repeat(rect.width as usize)
-            })
-            .style(Style::default().fg(self.palette.border)),
-            rect,
-        );
+                rest.divider
+            };
+            frame.buffer_mut()[position]
+                .set_symbol(if vertical { "│" } else { "─" })
+                .set_style(Style::default().fg(color).bg(rest.background));
+        }
         if let Some(resize) = divider.resize {
             out.hits.push((rect, HitTarget::Resize(resize)));
         }
@@ -638,7 +702,8 @@ impl App {
     }
 
     fn layout_pane(&mut self, id: PaneId, area: Rect, layout: &mut LayoutState) {
-        let focused = self.focus == Focus::Main && self.workbench.focused() == id;
+        let focused = self.pane_focused(id);
+        let palette = self.pane_palette(id);
         let show_line_numbers = self.show_line_numbers();
         let mut tab_size = self.tab_size();
         let defaults = self.indent_defaults();
@@ -746,7 +811,7 @@ impl App {
             editor.set_wrap_column(wrap_column.filter(|_| editor.help.is_none()));
         }
         let view = EditorView {
-            palette: self.palette,
+            palette,
             syntax: &self.syntax,
             show_line_numbers,
             tab_size,
@@ -773,15 +838,20 @@ impl App {
             content: content_area,
             close,
         } = *pane;
-        let focused = self.focus == Focus::Main && self.workbench.focused() == id;
+        let focused = self.pane_focused(id);
+        let content = self.pane_palette(id);
         let show_line_numbers = self.show_line_numbers();
         out.hits.push((area, HitTarget::Pane(id)));
         let [tab_row, _] =
             Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
-        let palette = self.palette.host(focused, false);
+        let palette = content.host(focused, false);
         frame.render_widget(
             Block::default().style(Style::default().bg(palette.tab_inactive)),
             tab_row,
+        );
+        frame.render_widget(
+            Block::default().style(Style::default().bg(content.background)),
+            content_area,
         );
         if let Some(rect) = close {
             frame.render_widget(
@@ -804,7 +874,7 @@ impl App {
                     || "No open tabs".to_owned(),
                     |key| format!("No open tabs — {key} to quick open"),
                 ))
-                .style(Style::default().fg(self.palette.muted)),
+                .style(Style::default().fg(content.muted)),
                 content_area,
             );
             return;
@@ -819,7 +889,7 @@ impl App {
             .editor()
             .map_or_else(|| self.tab_size(), EditorState::tab_width);
         let view = EditorView {
-            palette: self.palette,
+            palette: content,
             syntax: &self.syntax,
             show_line_numbers,
             tab_size,
@@ -836,15 +906,15 @@ impl App {
                 }
             }
             Tab::Terminal(terminal) => {
-                terminal.render(frame, content_area, self.palette, focused);
+                terminal.render(frame, content_area, content, focused);
             }
             Tab::Diff(diff) => {
                 out.hits
                     .push((content_area, HitTarget::DiffContent(id, content_area)));
                 if let Some(browser) = &diff.browser {
-                    browser.render(frame, content_area, self.palette, focused);
+                    browser.render(frame, content_area, content, focused);
                 } else {
-                    render_diff(frame, content_area, diff, self.palette, focused);
+                    render_diff(frame, content_area, diff, content, focused);
                 }
             }
             Tab::Sql(sql) => {
@@ -856,14 +926,9 @@ impl App {
                     self.key_hint(Command::DatabaseExecuteQuery).as_deref(),
                 );
                 let (total, visible, top) = sql.scroll_metrics();
-                if let Some(bar) = crate::scrollbar::paint(
-                    frame,
-                    sql.scroll_area(),
-                    total,
-                    visible,
-                    top,
-                    self.palette,
-                ) {
+                if let Some(bar) =
+                    crate::scrollbar::paint(frame, sql.scroll_area(), total, visible, top, content)
+                {
                     out.hits
                         .push((bar, HitTarget::ScrollBar(ScrollOwner::SqlResults(id), bar)));
                 }
@@ -913,10 +978,11 @@ impl App {
             add,
         } = *dock;
         let focused = self.focus == Focus::Dock;
+        let content = self.regions.pane(focused);
         out.hits.push((area, HitTarget::Dock));
         let [tab_row, _] =
             Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
-        let palette = self.palette.host(focused, true);
+        let palette = content.host(focused, true);
         frame.render_widget(
             Block::default().style(Style::default().bg(palette.tab_inactive)),
             tab_row,
@@ -936,8 +1002,11 @@ impl App {
         if area.y > 0 {
             let divider = Rect::new(area.x, area.y - 1, area.width, 1);
             frame.render_widget(
-                Paragraph::new("─".repeat(area.width as usize))
-                    .style(Style::default().fg(self.palette.border)),
+                Paragraph::new("─".repeat(area.width as usize)).style(
+                    Style::default()
+                        .fg(content.dock_divider)
+                        .bg(self.regions.pane_unfocused.background),
+                ),
                 divider,
             );
             out.hits
@@ -945,13 +1014,17 @@ impl App {
         }
         if self.dock.tabs.is_empty() {
             frame.render_widget(
+                Block::default().style(Style::default().bg(content.background)),
+                content_area,
+            );
+            frame.render_widget(
                 Paragraph::new(match self.key_hint(Command::WorkbenchToggleTerminal) {
                     Some(key) => format!("No terminals — {key} to open one"),
                     None => {
                         "No terminals — run Open Bottom Terminal Tab from the palette".to_owned()
                     }
                 })
-                .style(Style::default().fg(self.palette.muted)),
+                .style(Style::default().fg(content.muted)),
                 content_area,
             );
             return;
@@ -960,7 +1033,7 @@ impl App {
         out.hits
             .push((content_area, HitTarget::DockTerminal(content_area)));
         if let Some(terminal) = self.dock.active() {
-            terminal.render(frame, content_area, self.palette, focused);
+            terminal.render(frame, content_area, content, focused);
         }
     }
 
@@ -1246,6 +1319,7 @@ impl App {
         frame: &mut Frame,
         area: Rect,
         title: &str,
+        palette: Palette,
         actions: [(&str, Command); 2],
         out: &mut Painted,
     ) {
@@ -1253,22 +1327,16 @@ impl App {
             return;
         }
         frame.render_widget(
-            Paragraph::new(title).style(
-                Style::default()
-                    .fg(self.palette.foreground)
-                    .bg(self.palette.sidebar),
-            ),
+            Paragraph::new(title)
+                .style(Style::default().fg(palette.foreground).bg(palette.sidebar)),
             area,
         );
         if area.width >= 14 {
             for (index, (label, command)) in actions.into_iter().enumerate() {
                 let rect = Rect::new(area.right() - 6 + saturating_u16(index) * 3, area.y, 3, 1);
                 frame.render_widget(
-                    Paragraph::new(format!(" {label} ")).style(
-                        Style::default()
-                            .fg(self.palette.foreground)
-                            .bg(self.palette.sidebar),
-                    ),
+                    Paragraph::new(format!(" {label} "))
+                        .style(Style::default().fg(palette.foreground).bg(palette.sidebar)),
                     rect,
                 );
                 out.hits.push((rect, HitTarget::Command(command)));
@@ -1297,18 +1365,21 @@ impl App {
     }
 
     fn agents_block(&self) -> Block<'static> {
+        let palette = self.agents_palette();
         Block::default()
             .borders(if self.agents_left {
                 Borders::RIGHT
             } else {
                 Borders::LEFT
             })
-            .border_style(Style::default().fg(if self.focus == Focus::Agents {
-                self.palette.border_focused
-            } else {
-                self.palette.border
-            }))
-            .style(Style::default().bg(self.palette.sidebar))
+            .border_style(
+                Style::default().fg(if self.focus == Focus::Agents && !palette.layered {
+                    palette.border_focused
+                } else {
+                    palette.divider
+                }),
+            )
+            .style(Style::default().bg(palette.sidebar))
     }
 
     fn layout_agents(&mut self, area: Rect, layout: &mut LayoutState) {
@@ -1380,6 +1451,7 @@ impl App {
         out: &mut Painted,
     ) {
         out.hits.push((area, HitTarget::Agents));
+        let palette = self.agents_palette();
         let block = self.agents_block();
         frame.render_widget(block, area);
         if area.width > 1 && area.height > 1 {
@@ -1406,6 +1478,7 @@ impl App {
                 } else {
                     "Agents"
                 },
+                palette,
                 [
                     ("+", Command::AgentsNewSession),
                     ("▾", Command::WorkbenchAgentsMenu),
@@ -1430,8 +1503,8 @@ impl App {
             ))
             .style(
                 Style::default()
-                    .fg(self.palette.description)
-                    .bg(self.palette.input_bg),
+                    .fg(palette.description)
+                    .bg(palette.input_bg),
             ),
             search,
         );
@@ -1458,14 +1531,14 @@ impl App {
             let selected = self.focus == Focus::Agents && offset == self.ai.agent_row;
             let style = Style::default()
                 .fg(if selected {
-                    self.palette.selection_fg
+                    palette.selection_fg
                 } else {
-                    self.palette.foreground
+                    palette.foreground
                 })
                 .bg(if selected {
-                    self.palette.selection_bg
+                    palette.selection_bg
                 } else {
-                    self.palette.sidebar
+                    palette.sidebar
                 });
             frame.render_widget(
                 Paragraph::new(
@@ -1480,11 +1553,11 @@ impl App {
             );
             out.hits.push((rect, target));
         }
-        self.register_scrollbar(frame, ScrollOwner::Agents, body, out);
+        self.register_scrollbar(frame, ScrollOwner::Agents, body, palette, out);
         if rows.is_empty() {
             frame.render_widget(
                 Paragraph::new(" No AI CLI sessions found")
-                    .style(Style::default().fg(self.palette.description)),
+                    .style(Style::default().fg(palette.description)),
                 body,
             );
         }
@@ -1504,9 +1577,9 @@ impl App {
                     .collect::<Vec<_>>(),
             )
             .style(Style::default().fg(if self.ai.agents_error.is_some() {
-                self.palette.error
+                palette.error
             } else {
-                self.palette.description
+                palette.description
             })),
             footer,
         );
@@ -1758,6 +1831,8 @@ pub(super) fn render_diff(
     let mut block = Block::bordered();
     if focused {
         block = block.border_style(Style::default().fg(palette.border_focused));
+    } else if palette.layered {
+        block = block.border_style(Style::default().fg(palette.border));
     }
     frame.render_widget(
         Paragraph::new(lines)

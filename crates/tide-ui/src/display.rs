@@ -24,18 +24,13 @@ pub fn sanitize(buffer: &mut Buffer) {
 pub fn short_id(id: &str) -> &str {
     id.char_indices().nth(8).map_or(id, |(end, _)| &id[..end])
 }
-pub fn diagnostic_underlines(
-    buffer: &Buffer,
-    error: Color,
-    warning: Color,
-) -> Vec<(u16, u16, Cell)> {
+pub fn diagnostic_underlines(buffer: &Buffer, colors: &[Color]) -> Vec<(u16, u16, Cell)> {
     buffer
         .content
         .iter()
         .enumerate()
         .filter(|(_, cell)| {
-            cell.modifier.contains(Modifier::UNDERLINED)
-                && (cell.underline_color == error || cell.underline_color == warning)
+            cell.modifier.contains(Modifier::UNDERLINED) && colors.contains(&cell.underline_color)
         })
         .map(|(index, cell)| {
             let (x, y) = buffer.pos_of(index);
@@ -263,8 +258,7 @@ mod tests {
         buffer[(0, 0)].underline_color = ratatui::style::Color::Red;
         let cells = super::diagnostic_underlines(
             &buffer,
-            ratatui::style::Color::Red,
-            ratatui::style::Color::Yellow,
+            &[ratatui::style::Color::Red, ratatui::style::Color::Yellow],
         );
         let mut bytes = Vec::new();
         super::paint_curly(&mut bytes, &cells).unwrap();

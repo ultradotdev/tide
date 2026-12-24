@@ -47,6 +47,8 @@ pub struct Palette {
     pub diff_delete: Color,
     pub warning: Color,
     pub error: Color,
+    pub info: Color,
+    pub hint: Color,
     pub modal_bg: Color,
     pub modal_fg: Color,
     pub modal_border: Color,
@@ -58,9 +60,98 @@ pub struct Palette {
     pub section_fg: Color,
     pub section_focused_bg: Color,
     pub section_focused_fg: Color,
+    /// A collapsed section's label, where the theme sets it apart.
+    pub section_collapsed_fg: Option<Color>,
+    /// The line along the region's edge.
+    pub divider: Color,
+    /// The line above the dock.
+    pub dock_divider: Color,
+    /// The active tab's underline, where the theme draws one.
+    pub tab_border: Option<Color>,
+    pub scrollbar_thumb: Color,
+    /// The scrollbar's track, where it differs from the background it is on.
+    pub scrollbar_track: Option<Color>,
+    /// The theme colors regions by focus itself, so nothing here tints them.
+    pub layered: bool,
+    /// Code takes the theme's unfocused syntax colors.
+    pub recedes: bool,
+}
+
+/// The palettes of the workbench's regions. The region with keyboard focus draws at full
+/// strength and the others recede. A theme without `regionColors` draws every region in
+/// its one palette.
+#[derive(Debug, Clone, Copy)]
+pub struct RegionPalettes {
+    /// An editor pane, or the dock.
+    pub pane: Palette,
+    pub pane_unfocused: Palette,
+    pub sidebar: Palette,
+    pub sidebar_unfocused: Palette,
+}
+
+impl RegionPalettes {
+    #[must_use]
+    pub fn from_theme(theme: &Theme) -> Self {
+        Self {
+            pane: Palette::for_region(theme, "pane"),
+            pane_unfocused: Palette::for_region(theme, "pane.unfocused"),
+            sidebar: Palette::for_region(theme, "sidebar"),
+            sidebar_unfocused: Palette::for_region(theme, "sidebar.unfocused"),
+        }
+    }
+
+    #[must_use]
+    pub fn pane(&self, focused: bool) -> Palette {
+        if focused {
+            self.pane
+        } else {
+            self.pane_unfocused
+        }
+    }
+
+    #[must_use]
+    pub fn sidebar(&self, focused: bool) -> Palette {
+        if focused {
+            self.sidebar
+        } else {
+            self.sidebar_unfocused
+        }
+    }
 }
 
 impl Palette {
+    /// The palette of a region in one focus state: the theme's colors with its
+    /// `regionColors` for `region` in place of them.
+    #[must_use]
+    pub fn for_region(theme: &Theme, region: &str) -> Self {
+        let Some(colors) = theme.region_colors.get(region) else {
+            return Self::from_theme(theme);
+        };
+        let mut merged = theme.clone();
+        merged.colors.extend(colors.clone());
+        let base = Self::from_theme(&merged);
+        // Only the region's own colors set these: other themes carry some of the same
+        // names from VS Code, for things Tide draws differently.
+        let own = |role: &str| colors.get(role).map(String::as_str).and_then(hex_color);
+        Self {
+            section_focused_bg: own("sideBarSectionHeader.activeBackground")
+                .unwrap_or(base.section_focused_bg),
+            section_focused_fg: own("sideBarSectionHeader.activeForeground")
+                .unwrap_or(base.section_focused_fg),
+            section_collapsed_fg: own("sideBarSectionHeader.collapsedForeground"),
+            divider: own("editorGroup.border")
+                .or_else(|| own("sideBar.border"))
+                .unwrap_or(base.divider),
+            dock_divider: own("dock.border").unwrap_or(base.dock_divider),
+            tab_border: own("tab.activeBorder"),
+            scrollbar_thumb: own("scrollbarSlider.background").unwrap_or(base.scrollbar_thumb),
+            scrollbar_track: own("scrollbar.background"),
+            layered: true,
+            recedes: region.ends_with(".unfocused"),
+            ..base
+        }
+    }
+
     #[must_use]
     pub fn from_theme(theme: &Theme) -> Self {
         let get = |role: &str, fallback: &str| {
@@ -139,6 +230,14 @@ impl Palette {
             diff_delete: get("gitDecoration.deletedResourceForeground", "#f28b82"),
             warning: get("editorWarning.foreground", "#e5c07b"),
             error: get("editorError.foreground", "#f28b82"),
+            info: theme
+                .color("editorInfo.foreground")
+                .and_then(hex_color)
+                .unwrap_or_else(|| get("editorWarning.foreground", "#e5c07b")),
+            hint: theme
+                .color("editorHint.foreground")
+                .and_then(hex_color)
+                .unwrap_or_else(|| get("editorWarning.foreground", "#e5c07b")),
             modal_bg: get("editorWidget.background", "#30313d"),
             modal_fg: get("editorWidget.foreground", "#e6dbd1"),
             modal_border: get("editorWidget.border", "#565666"),
@@ -150,6 +249,14 @@ impl Palette {
             section_fg: get("sideBarSectionHeader.foreground", "#e6dbd1"),
             section_focused_bg: get("list.activeSelectionBackground", "#4d4b61"),
             section_focused_fg: get("list.activeSelectionForeground", "#ffffff"),
+            section_collapsed_fg: None,
+            divider: get("panel.border", "#565666"),
+            dock_divider: get("panel.border", "#565666"),
+            tab_border: None,
+            scrollbar_thumb: get("descriptionForeground", "#9b98a8"),
+            scrollbar_track: None,
+            layered: false,
+            recedes: false,
         }
     }
 
@@ -182,7 +289,7 @@ impl Palette {
         if terminal {
             self.background = self.terminal_bg;
         }
-        if focused {
+        if focused && !self.layered {
             self.tab_inactive = focus_background(self.tab_inactive, self.border_focused);
             self.tab_active_fg = accessible(self.border_focused, self.tab_active);
             self.tab_inactive_fg = accessible(self.foreground, self.tab_inactive);
@@ -392,6 +499,80 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    /// A theme that says nothing about focus draws every region in its one palette, even
+    /// where it carries VS Code names (such as `editorGroup.border`) that regions use.
+    #[test]
+    fn only_themes_with_region_colors_change_with_focus() {
+        let catalog = tide_config::builtin::themes();
+        let mut layered = Vec::new();
+        for theme in catalog.iter() {
+            let regions = RegionPalettes::from_theme(theme);
+            let all = [
+                regions.pane,
+                regions.pane_unfocused,
+                regions.sidebar,
+                regions.sidebar_unfocused,
+            ];
+            if theme.region_colors.is_empty() {
+                let plain = format!("{:?}", Palette::from_theme(theme));
+                for palette in all {
+                    assert_eq!(format!("{palette:?}"), plain, "{}", theme.id);
+                }
+                continue;
+            }
+            layered.push(theme.id.as_str());
+            assert_eq!(
+                regions.pane.background,
+                Palette::from_theme(theme).background
+            );
+            for (focused, unfocused) in [
+                (regions.pane, regions.pane_unfocused),
+                (regions.sidebar, regions.sidebar_unfocused),
+            ] {
+                assert!(focused.layered && unfocused.layered, "{}", theme.id);
+                assert!(!focused.recedes && unfocused.recedes, "{}", theme.id);
+                assert_ne!(focused.divider, unfocused.divider, "{}", theme.id);
+                assert_ne!(focused.foreground, unfocused.foreground, "{}", theme.id);
+            }
+            let (pane, sidebar) = (regions.pane_unfocused, regions.sidebar_unfocused);
+            for (name, foreground, background) in [
+                ("pane text", pane.foreground, pane.background),
+                ("terminal text", pane.terminal_fg, pane.terminal_bg),
+                ("active tab", pane.tab_active_fg, pane.tab_active),
+                ("file name", sidebar.foreground, sidebar.sidebar),
+                ("selected file", sidebar.selection_fg, sidebar.selection_bg),
+                ("section header", sidebar.section_fg, sidebar.section_bg),
+            ] {
+                assert!(
+                    contrast(foreground, background) >= 4.5,
+                    "{} unfocused {name}",
+                    theme.id
+                );
+            }
+        }
+        assert_eq!(layered, ["ultra-broadcast", "ultra-vivid"]);
+    }
+
+    #[test]
+    fn info_and_hint_fall_back_to_the_warning_color() {
+        let mut theme = tide_config::builtin::themes()
+            .get("ultra-vivid")
+            .cloned()
+            .unwrap();
+        let palette = Palette::from_theme(&theme);
+        assert_ne!(palette.info, palette.warning);
+        assert_ne!(palette.hint, palette.info);
+        theme.colors.remove("editorInfo.foreground");
+        theme
+            .colors
+            .insert("editorHint.foreground".into(), "#11223344".into());
+        let palette = Palette::from_theme(&theme);
+        assert_eq!(
+            (palette.info, palette.hint),
+            (palette.warning, palette.warning)
+        );
     }
 
     #[test]

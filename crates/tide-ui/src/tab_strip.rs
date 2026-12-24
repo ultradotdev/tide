@@ -97,10 +97,15 @@ pub fn render(
             break;
         }
         let style = if index == active {
-            Style::default()
+            let style = Style::default()
                 .fg(palette.tab_active_fg)
                 .bg(palette.tab_active)
-                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::BOLD);
+            palette.tab_border.map_or(style, |color| {
+                style
+                    .add_modifier(Modifier::UNDERLINED)
+                    .underline_color(color)
+            })
         } else {
             Style::default()
                 .fg(palette.tab_inactive_fg)

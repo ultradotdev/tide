@@ -287,12 +287,144 @@ fn first_pane(app: &App) -> PaneLayout {
         .expect("the workbench has a pane")
 }
 
+/// The region with keyboard focus draws at full strength; every other one recedes, and
+/// only the focused region's edge takes the focus color.
+#[test]
+fn regions_without_focus_recede() {
+    let (_home, mut app) = test_app();
+    app.sidebar_visible = true;
+    app.new_file();
+    app.workbench
+        .active_editor_mut()
+        .unwrap()
+        .insert_text("plain");
+    app.split(SplitDirection::Vertical);
+    app.dock.visible = true;
+    let regions = app.regions;
+    assert_ne!(regions.pane.background, regions.pane_unfocused.background);
+    assert_ne!(regions.sidebar.sidebar, regions.sidebar_unfocused.sidebar);
+    for focus in [Focus::Main, Focus::Sidebar, Focus::Dock, Focus::Status] {
+        app.focus = focus;
+        let buffer = drawn(&mut app, 160, 40);
+        for item in &app.layout.main_items {
+            match item {
+                MainItem::Pane(pane) => {
+                    let focused = focus == Focus::Main && pane.id == app.workbench.focused();
+                    let probe = (pane.content.x + 2, pane.content.bottom() - 2);
+                    let expected = regions.pane(focused);
+                    assert_eq!(buffer[probe].bg, expected.background, "{focus:?}");
+                    let tab = (pane.tab_bar.x..pane.tab_bar.right())
+                        .map(|x| &buffer[(x, pane.tab_bar.y)])
+                        .find(|cell| cell.modifier.contains(Modifier::BOLD))
+                        .expect("an active tab");
+                    assert_eq!(tab.fg, expected.tab_active_fg, "{focus:?}");
+                    assert_eq!(Some(tab.underline_color), expected.tab_border);
+                }
+                MainItem::Divider(divider) => assert_eq!(
+                    buffer[(divider.rect.x, divider.rect.y + 5)].fg,
+                    regions.pane(focus == Focus::Main).divider,
+                    "{focus:?}"
+                ),
+            }
+        }
+        let sidebar = app.layout.sidebar.unwrap();
+        let expected = regions.sidebar(focus == Focus::Sidebar);
+        let edge = &buffer[(sidebar.right() - 1, sidebar.y + 5)];
+        assert_eq!((edge.fg, edge.bg), (expected.divider, expected.sidebar));
+        let dock = app.layout.dock.unwrap();
+        assert_eq!(
+            buffer[(dock.x + 5, dock.y - 1)].fg,
+            regions.pane(focus == Focus::Dock).dock_divider,
+            "{focus:?}"
+        );
+        assert_eq!(
+            buffer[(dock.x + 5, dock.bottom() - 1)].bg,
+            regions.pane(focus == Focus::Dock).terminal_bg,
+            "{focus:?}"
+        );
+    }
+}
+
+/// Each severity is underlined in its own color, receding with the pane, and the active
+/// tab's underline is never taken for a diagnostic (which would draw it curly).
+#[test]
+fn diagnostics_are_underlined_by_severity_and_focus() {
+    let (_home, mut app) = test_app();
+    for theme in ["ultra-vivid", "ultra-broadcast"] {
+        app.apply_theme(&app.themes.get(theme).cloned().unwrap());
+        app.new_file();
+        let editor = app.workbench.active_editor_mut().unwrap();
+        editor.insert_text("aa bb cc dd");
+        editor.set_diagnostic_ranges(
+            (1..=4)
+                .map(|severity| {
+                    let start = usize::from(severity - 1) * 3;
+                    let range =
+                        tide_core::Range::new(Position::new(0, start), Position::new(0, start + 2));
+                    (range, severity)
+                })
+                .collect(),
+        );
+        for focus in [Focus::Main, Focus::Sidebar] {
+            app.focus = focus;
+            drawn(&mut app, 120, 30);
+            let palette = app.regions.pane(focus == Focus::Main);
+            let found = app
+                .layout
+                .curly_cells
+                .iter()
+                .map(|(_, _, cell)| (cell.symbol(), cell.underline_color))
+                .collect::<Vec<_>>();
+            let expected = [
+                ("a", palette.error),
+                ("b", palette.warning),
+                ("c", palette.info),
+                ("d", palette.hint),
+            ];
+            assert_eq!(
+                found,
+                expected.iter().flat_map(|c| [*c, *c]).collect::<Vec<_>>(),
+                "{theme} {focus:?}"
+            );
+        }
+    }
+}
+
+/// A theme without region colors keeps its panes the same, whatever has focus.
+#[test]
+fn a_theme_without_region_colors_ignores_focus_in_content() {
+    let (_home, mut app) = test_app();
+    app.sidebar_visible = false;
+    app.apply_theme(&app.themes.get("nord").cloned().unwrap());
+    app.new_file();
+    app.split(SplitDirection::Vertical);
+    app.focus = Focus::Main;
+    let buffer = drawn(&mut app, 100, 30);
+    for item in &app.layout.main_items {
+        match item {
+            MainItem::Pane(pane) => assert_eq!(
+                buffer[(pane.content.x + 2, pane.content.bottom() - 2)].bg,
+                app.palette.background
+            ),
+            MainItem::Divider(divider) => {
+                let cell = &buffer[(divider.rect.x, divider.rect.y + 5)];
+                assert_eq!(
+                    (cell.fg, cell.bg),
+                    (app.palette.border, app.palette.background)
+                );
+            }
+        }
+    }
+}
+
 /// Key cells of the workbench, with the theme colors they are drawn in.
 #[test]
 fn workbench_regions_draw_in_theme_colors() {
     let (_home, app, terminal) = pinned_workbench(120, 40);
     let buffer = terminal.backend().buffer();
     let palette = app.palette;
+    // Focus is in the main area, so the sidebar recedes.
+    let side = app.regions.sidebar_unfocused;
     let sidebar = app.layout.sidebar.unwrap();
     let status = app.layout.status.unwrap();
     let pane = first_pane(&app);
@@ -325,13 +457,12 @@ fn workbench_regions_draw_in_theme_colors() {
     let header = cell(find(sidebar, "E"));
     assert_eq!(
         (header.fg, header.bg),
-        (palette.section_focused_fg, palette.section_focused_bg)
+        (side.section_focused_fg, side.section_focused_bg)
     );
     assert!(header.modifier.contains(Modifier::BOLD));
-    assert_eq!(cell((sidebar.x + 1, sidebar.y + 6)).bg, palette.sidebar);
-    // The focused pane draws its tab strip in the host palette.
+    assert_eq!(cell((sidebar.x + 1, sidebar.y + 6)).bg, side.sidebar);
     assert_eq!(app.focus, Focus::Main);
-    let host = palette.host(true, false);
+    let host = app.regions.pane;
     let tab = cell(find(pane.tab_bar, "m"));
     assert_eq!((tab.fg, tab.bg), (host.tab_active_fg, host.tab_active));
     assert!(tab.modifier.contains(Modifier::BOLD));
